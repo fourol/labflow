@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}LabFlow{% endblock %}</title>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("labflow_theme");
+      var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="/" class="brand">
+        <span class="brand-dot"></span>
+        <span>LabFlow</span>
+      </a>
+      {% block nav %}{% endblock %}
+    </div>
+    <div class="topbar-right">
+      {% block topbar_right %}{% endblock %}
+      <button type="button" id="themeToggle" class="btn btn-sm" title="Переключить тему">
+        <span id="themeIcon">◐</span>
+        <span id="themeLabel">Тема</span>
+      </button>
+      {% block logout_btn %}{% endblock %}
+    </div>
+  </header>
+
+  {% block content %}{% endblock %}
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var btn = document.getElementById("themeToggle");
+      var label = document.getElementById("themeLabel");
+      function syncLabel() {
+        var cur = document.documentElement.getAttribute("data-theme") || "light";
+        if (label) label.textContent = cur === "dark" ? "Светлая" : "Темная";
+      }
+      syncLabel();
+      if (btn) {
+        btn.addEventListener("click", function () {
+          var cur = document.documentElement.getAttribute("data-theme") || "light";
+          var next = cur === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("labflow_theme", next);
+          syncLabel();
+        });
+      }
+
+      window.showToast = function (msg) {
+        var el = document.getElementById("toast");
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(window._toastTimer);
+        window._toastTimer = setTimeout(function () {
+          el.classList.remove("show");
+        }, 2600);
+      };
+
+      window.escapeHtml = function (str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      };
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

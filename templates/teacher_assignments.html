@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+{% block title %}Задания — LabFlow{% endblock %}
+
+{% block nav %}
+  {% include "_teacher_nav.html" %}
+{% endblock %}
+
+{% block topbar_right %}
+  <span class="user-pill">Преподаватель</span>
+{% endblock %}
+
+{% block logout_btn %}
+  <a href="/logout" class="btn btn-sm">Выйти</a>
+{% endblock %}
+
+{% block content %}
+<main class="container">
+  <div class="grid-2" style="grid-template-columns: minmax(300px, 420px) 1fr; align-items:start;">
+    <!-- Форма создания задания -->
+    <section class="card">
+      <h2 class="card-title">Новое практическое задание</h2>
+      <form id="createAssignmentForm" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label" for="disciplineInput">Дисциплина</label>
+          <input
+            type="text"
+            id="disciplineInput"
+            name="discipline"
+            list="disciplineList"
+            class="input"
+            placeholder="Например: Базы данных"
+            required
+          >
+          <datalist id="disciplineList"></datalist>
+        </div>
+
+        <div class="field">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="field-label">Группы (можно выбрать несколько)</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" id="selectAllGroups" class="btn btn-sm btn-ghost">Все</button>
+              <button type="button" id="clearAllGroups" class="btn btn-sm btn-ghost">Снять</button>
+            </div>
+          </div>
+          <div id="groupsCheckboxes" class="group-checks">
+            <span class="muted" style="font-size:12px;">Загрузка групп...</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="lessonDateInput">Дата занятия</label>
+          <input type="date" id="lessonDateInput" name="lesson_date" class="input" required>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="titleInput">Название работы</label>
+          <input
+            type="text"
+            id="titleInput"
+            name="title"
+            class="input"
+            placeholder="Например: Практическая работа №3. JOIN-запросы"
+            required
+          >
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="descInput">Описание / требования</label>
+          <textarea
+            id="descInput"
+            name="description"
+            class="textarea"
+            placeholder="Краткие требования к оформлению и содержанию..."
+          ></textarea>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="sourceFileInput">
+            Файл-исходник / методичка (.docx, .pdf, .zip — до {{ max_upload_mb }} МБ)
+          </label>
+          <input
+            type="file"
+            id="sourceFileInput"
+            name="source_file"
+            accept=".docx,.doc,.pdf,.zip,.rar,.7z,.txt,.pptx,.xlsx"
+            class="input"
+            style="padding:5px;"
+          >
+        </div>
+
+        <div id="assignErr" class="alert-error" style="display:none;"></div>
+        <button type="submit" id="createAssignBtn" class="btn btn-primary">Выдать задание группам</button>
+      </form>
+    </section>
+
+    <!-- Список выданных заданий -->
+    <section class="card">
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <h2 class="card-title" style="margin:0;">Выданные задания</h2>
+        <div style="display:flex; gap:8px;">
+          <select id="filterAssignGroup" class="select" style="width:auto; min-width:140px;">
+            <option value="">Все группы</option>
+          </select>
+          <select id="filterAssignDisc" class="select" style="width:auto; min-width:150px;">
+            <option value="">Все дисциплины</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Дата</th>
+              <th>Группа</th>
+              <th>Дисциплина и работа</th>
+              <th>Сдано</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="assignmentsTableBody">
+            <tr><td colspan="5" class="muted">Загрузка...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var dateInput = document.getElementById("lessonDateInput");
+  dateInput.value = new Date().toISOString().slice(0, 10);
+
+  var groupsBox = document.getElementById("groupsCheckboxes");
+  var discDatalist = document.getElementById("disciplineList");
+  var filterGrp = document.getElementById("filterAssignGroup");
+  var filterDisc = document.getElementById("filterAssignDisc");
+  var tbody = document.getElementById("assignmentsTableBody");
+  var form = document.getElementById("createAssignmentForm");
+  var errEl = document.getElementById("assignErr");
+  var submitBtn = document.getElementById("createAssignBtn");
+
+  var allAssignments = [];
+
+  function renderTable() {
+    var g = filterGrp.value;
+    var d = filterDisc.value;
+    var rows = allAssignments.filter(function (a) {
+      return (!g || a.group_name === g) && (!d || a.discipline === d);
+    });
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Заданий пока нет</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(function (a) {
+      return (
+        '<tr>' +
+          '<td class="mono" style="white-space:nowrap;">' + escapeHtml(a.lesson_date) + '</td>' +
+          '<td><span class="badge badge-neutral">' + escapeHtml(a.group_name) + '</span></td>' +
+          '<td>' +
+            '<div style="font-size:11px;" class="muted">' + escapeHtml(a.discipline) + '</div>' +
+            '<div style="font-weight:600;">' + escapeHtml(a.title) + '</div>' +
+            (a.source_filename
+              ? '<a href="/api/assignments/' + a.id + '/download" style="font-size:11px;">' + escapeHtml(a.source_filename) + '</a>'
+              : '') +
+          '</td>' +
+          '<td style="white-space:nowrap;">' +
+            '<span class="badge badge-pending" title="На проверке">' + a.pending_submissions + '</span> ' +
+            '<span class="badge badge-approved" title="Зачтено">' + a.approved_submissions + '</span>' +
+            '<span class="muted" style="font-size:11px;"> / ' + a.total_submissions + '</span>' +
+          '</td>' +
+          '<td style="text-align:right;">' +
+            '<button type="button" class="btn btn-sm btn-ghost del-assign-btn" data-id="' + a.id + '" style="color:var(--danger);">Удалить</button>' +
+          '</td>' +
+        '</tr>'
+      );
+    }).join("");
+
+    tbody.querySelectorAll(".del-assign-btn").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!confirm("Удалить задание и все связанные отчеты?")) return;
+        var id = btn.getAttribute("data-id");
+        var res = await fetch("/api/teacher/assignments/" + id, { method: "DELETE" });
+        if (res.ok) {
+          showToast("Задание удалено");
+          loadData();
+        }
+      });
+    });
+  }
+
+  async function loadData() {
+    var res = await fetch("/api/teacher/assignments");
+    if (res.status === 401) { window.location.href = "/login"; return; }
+    var data = await res.json();
+
+    var groups = data.groups || [];
+    if (!groups.length) {
+      groupsBox.innerHTML = '<span class="muted" style="font-size:12px;">Сначала добавьте группы в разделе «Группы и PIN».</span>';
+    } else {
+      var checkedSet = new Set(Array.from(groupsBox.querySelectorAll("input:checked")).map(function (i) { return i.value; }));
+      groupsBox.innerHTML = groups.map(function (g) {
+        var checked = checkedSet.has(g) ? " checked" : "";
+        return (
+          '<label class="check-pill">' +
+            '<input type="checkbox" name="groups" value="' + escapeHtml(g) + '"' + checked + '>' +
+            '<span>' + escapeHtml(g) + '</span>' +
+          '</label>'
+        );
+      }).join("");
+    }
+
+    var discs = data.disciplines || [];
+    discDatalist.innerHTML = discs.map(function (d) {
+      return '<option value="' + escapeHtml(d) + '">';
+    }).join("");
+
+    var prevG = filterGrp.value;
+    filterGrp.innerHTML = '<option value="">Все группы</option>' +
+      groups.map(function (g) { return '<option value="' + escapeHtml(g) + '">' + escapeHtml(g) + '</option>'; }).join("");
+    filterGrp.value = prevG;
+
+    var prevD = filterDisc.value;
+    filterDisc.innerHTML = '<option value="">Все дисциплины</option>' +
+      discs.map(function (d) { return '<option value="' + escapeHtml(d) + '">' + escapeHtml(d) + '</option>'; }).join("");
+    filterDisc.value = prevD;
+
+    allAssignments = data.assignments || [];
+    renderTable();
+  }
+
+  document.getElementById("selectAllGroups").addEventListener("click", function () {
+    groupsBox.querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = true; });
+  });
+  document.getElementById("clearAllGroups").addEventListener("click", function () {
+    groupsBox.querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
+  });
+
+  filterGrp.addEventListener("change", renderTable);
+  filterDisc.addEventListener("change", renderTable);
+
+  form.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    errEl.style.display = "none";
+
+    var checked = Array.from(groupsBox.querySelectorAll("input:checked")).map(function (i) { return i.value; });
+    if (!checked.length) {
+      errEl.textContent = "Выберите хотя бы одну группу";
+      errEl.style.display = "block";
+      return;
+    }
+
+    var fd = new FormData();
+    fd.append("discipline", document.getElementById("disciplineInput").value);
+    checked.forEach(function (g) { fd.append("groups", g); });
+    fd.append("lesson_date", dateInput.value);
+    fd.append("title", document.getElementById("titleInput").value);
+    fd.append("description", document.getElementById("descInput").value);
+    var fileInput = document.getElementById("sourceFileInput");
+    if (fileInput.files && fileInput.files[0]) {
+      fd.append("source_file", fileInput.files[0]);
+    }
+
+    submitBtn.disabled = true;
+    try {
+      var res = await fetch("/api/teacher/assignments", { method: "POST", body: fd });
+      var data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.detail || "Ошибка создания задания";
+        errEl.style.display = "block";
+        return;
+      }
+      showToast("Задание выдано (" + data.groups_count + " групп)");
+      document.getElementById("titleInput").value = "";
+      document.getElementById("descInput").value = "";
+      fileInput.value = "";
+      await loadData();
+    } catch (err) {
+      errEl.textContent = "Сетевая ошибка";
+      errEl.style.display = "block";
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  loadData();
+})();
+</script>
+{% endblock %}

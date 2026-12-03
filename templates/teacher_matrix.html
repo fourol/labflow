@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Матрица успеваемости и экспорт — LabFlow{% endblock %}
+
+{% block nav %}
+  {% include "_teacher_nav.html" %}
+{% endblock %}
+
+{% block topbar_right %}
+  <span class="user-pill">Преподаватель</span>
+{% endblock %}
+
+{% block logout_btn %}
+  <a href="/logout" class="btn btn-sm">Выйти</a>
+{% endblock %}
+
+{% block content %}
+<main class="container">
+  <section class="card" style="margin-bottom:16px;">
+    <div style="display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px;">
+      <div style="display:flex; flex-wrap:wrap; gap:12px;">
+        <div class="field" style="min-width:190px;">
+          <label class="field-label" for="matrixGroup">Группа</label>
+          <select id="matrixGroup" class="select"></select>
+        </div>
+        <div class="field" style="min-width:220px;">
+          <label class="field-label" for="matrixDiscipline">Дисциплина</label>
+          <select id="matrixDiscipline" class="select"></select>
+        </div>
+      </div>
+
+      <button type="button" id="downloadZipBtn" class="btn btn-primary" disabled>
+        Скачать архив группы (.zip)
+      </button>
+    </div>
+  </section>
+
+  <section class="table-wrap" id="matrixWrap">
+    <div style="padding:18px;" class="muted">Загрузка матрицы...</div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var grpSelect = document.getElementById("matrixGroup");
+  var discSelect = document.getElementById("matrixDiscipline");
+  var zipBtn = document.getElementById("downloadZipBtn");
+  var matrixWrap = document.getElementById("matrixWrap");
+
+  function renderCell(cell) {
+    if (!cell) {
+      return '<span class="muted">—</span>';
+    }
+    var href = "/teacher?submission_id=" + cell.submission_id;
+    if (cell.status === "approved") {
+      var label = cell.grade ? escapeHtml(cell.grade) : "Зачет";
+      return '<a href="' + href + '" class="badge badge-approved">' + label + '</a>';
+    }
+    if (cell.status === "rework") {
+      return '<a href="' + href + '" class="badge badge-rework" title="' + escapeHtml(cell.comment || "") + '">Дораб.</a>';
+    }
+    return '<a href="' + href + '" class="badge badge-pending">Пров.</a>';
+  }
+
+  async function loadMatrix(groupVal, discVal) {
+    var params = new URLSearchParams();
+    if (groupVal) params.set("group_name", groupVal);
+    if (discVal) params.set("discipline", discVal);
+
+    var res = await fetch("/api/teacher/matrix?" + params.toString());
+    if (res.status === 401) { window.location.href = "/login"; return; }
+    var data = await res.json();
+
+    var groups = data.groups || [];
+    var discs = data.disciplines || [];
+
+    grpSelect.innerHTML = groups.length
+      ? groups.map(function (g) { return '<option value="' + escapeHtml(g) + '">' + escapeHtml(g) + '</option>'; }).join("")
+      : '<option value="">Нет групп</option>';
+    if (data.selected_group) grpSelect.value = data.selected_group;
+
+    discSelect.innerHTML = discs.length
+      ? discs.map(function (d) { return '<option value="' + escapeHtml(d) + '">' + escapeHtml(d) + '</option>'; }).join("")
+      : '<option value="">Нет дисциплин</option>';
+    if (data.selected_discipline) discSelect.value = data.selected_discipline;
+
+    var students = data.students || [];
+    var assignments = data.assignments || [];
+    var cells = data.cells || {};
+
+    zipBtn.disabled = !(data.selected_group && data.selected_discipline && students.length && assignments.length);
+
+    if (!students.length || !assignments.length) {
+      matrixWrap.innerHTML = '<div style="padding:18px;" class="muted">Нет студентов или заданий для выбранной комбинации группы и дисциплины.</div>';
+      return;
+    }
+
+    var thead =
+      '<thead><tr>' +
+        '<th class="matrix-sticky">Студент</th>' +
+        assignments.map(function (a) {
+          return '<th class="matrix-cell" title="' + escapeHtml(a.title) + '">' +
+            '<div class="mono">' + escapeHtml(a.lesson_date) + '</div>' +
+            '<div style="font-weight:400; font-size:11px; max-width:110px; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(a.title) + '</div>' +
+          '</th>';
+        }).join("") +
+        '<th class="matrix-cell">Зачтено</th>' +
+      '</tr></thead>';
+
+    var tbody = '<tbody>' + students.map(function (st) {
+      var approvedCount = 0;
+      var tds = assignments.map(function (a) {
+        var cell = cells[st.id + "_" + a.id];
+        if (cell && cell.status === "approved") approvedCount++;
+        return '<td class="matrix-cell">' + renderCell(cell) + '</td>';
+      }).join("");
+
+      return (
+        '<tr>' +
+          '<td class="matrix-sticky"><strong>' + escapeHtml(st.full_name) + '</strong></td>' +
+          tds +
+          '<td class="matrix-cell mono"><strong>' + approvedCount + ' / ' + assignments.length + '</strong></td>' +
+        '</tr>'
+      );
+    }).join("") + '</tbody>';
+
+    matrixWrap.innerHTML = '<table class="matrix-table">' + thead + tbody + '</table>';
+  }
+
+  grpSelect.addEventListener("change", function () {
+    loadMatrix(grpSelect.value, discSelect.value);
+  });
+  discSelect.addEventListener("change", function () {
+    loadMatrix(grpSelect.value, discSelect.value);
+  });
+
+  zipBtn.addEventListener("click", function () {
+    var g = grpSelect.value;
+    var d = discSelect.value;
+    if (!g || !d) return;
+    window.location.href = "/api/teacher/export-zip?group_name=" + encodeURIComponent(g) + "&discipline=" + encodeURIComponent(d);
+  });
+
+  loadMatrix("", "");
+})();
+</script>
+{% endblock %}

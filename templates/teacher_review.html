@@ -1,0 +1,532 @@
+{% extends "base.html" %}
+{% block title %}Конвейер проверки — LabFlow{% endblock %}
+
+{% block nav %}
+  {% include "_teacher_nav.html" %}
+{% endblock %}
+
+{% block topbar_right %}
+  <span class="user-pill">Преподаватель</span>
+{% endblock %}
+
+{% block logout_btn %}
+  <a href="/logout" class="btn btn-sm">Выйти</a>
+{% endblock %}
+
+{% block content %}
+<div class="review-shell">
+  <!-- Верхняя панель фильтров со счетчиками -->
+  <section class="filter-bar">
+    <select id="filterDiscipline" class="select filter-select" title="Дисциплина">
+      <option value="">Все дисциплины</option>
+    </select>
+
+    <select id="filterGroup" class="select filter-select" title="Группа">
+      <option value="">Все группы</option>
+    </select>
+
+    <select id="filterDate" class="select filter-select" title="Дата занятия">
+      <option value="">Все даты</option>
+    </select>
+
+    <div class="status-pills" id="statusPills">
+      <button type="button" class="status-pill active" data-status="pending">
+        На проверке <span class="pill-count" id="cntPending">0</span>
+      </button>
+      <button type="button" class="status-pill" data-status="rework">
+        На доработку <span class="pill-count" id="cntRework">0</span>
+      </button>
+      <button type="button" class="status-pill" data-status="approved">
+        Зачтено <span class="pill-count" id="cntApproved">0</span>
+      </button>
+      <button type="button" class="status-pill" data-status="all">
+        Все <span class="pill-count" id="cntAll">0</span>
+      </button>
+    </div>
+
+    <input
+      type="search"
+      id="filterSearch"
+      class="input filter-search"
+      placeholder="Поиск по фамилии..."
+      autocomplete="off"
+    >
+
+    <button type="button" id="refreshBtn" class="btn btn-sm" title="Обновить список">Обновить</button>
+  </section>
+
+  <!-- Split-View (левая очередь / центральный просмотрщик 70% / правая панель вердикта) -->
+  <div class="split-view">
+    <!-- Левая колонка -->
+    <aside class="queue-pane">
+      <div class="queue-header">
+        <span>Очередь отчетов</span>
+        <span id="queueCounter" class="mono">0</span>
+      </div>
+      <div id="queueList" class="queue-list"></div>
+    </aside>
+
+    <!-- Центральная область (70%) -->
+    <main class="viewer-pane">
+      <div id="viewerBar" class="viewer-bar" style="display:none;">
+        <div style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+          <strong id="vStudentName"></strong>
+          <span class="muted"> · </span>
+          <span id="vMeta" class="muted"></span>
+        </div>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <a id="vRawLink" href="#" class="btn btn-sm" title="Скачать исходный файл">Исходник</a>
+          <a id="vNewTabLink" href="#" target="_blank" class="btn btn-sm" title="Открыть PDF в новой вкладке">Вкладка</a>
+        </div>
+      </div>
+
+      <iframe id="pdfFrame" class="viewer-frame" style="display:none;" title="Просмотр отчета"></iframe>
+
+      <div id="viewerPlaceholder" class="viewer-placeholder">
+        <div style="font-size:15px; font-weight:600;">Выберите отчет слева</div>
+        <div style="font-size:12px;">Отчет откроется прямо в браузере без скачивания</div>
+      </div>
+    </main>
+
+    <!-- Правая панель вердикта -->
+    <aside class="verdict-pane">
+      <div id="verdictEmpty" class="muted" style="font-size:13px;">
+        Откройте работу из очереди для выставления оценки и комментария.
+      </div>
+
+      <div id="verdictForm" style="display:none; flex-direction:column; gap:12px; height:100%;">
+        <div>
+          <div style="font-size:12px; font-weight:600;" id="rTitle"></div>
+          <div class="muted" style="font-size:11px; margin-top:2px;" id="rSubInfo"></div>
+          <div style="margin-top:6px;" id="rStatusBadge"></div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Оценка</span>
+          <div class="grade-grid" id="gradeGrid">
+            <button type="button" class="grade-btn" data-grade="5">5</button>
+            <button type="button" class="grade-btn" data-grade="4">4</button>
+            <button type="button" class="grade-btn" data-grade="3">3</button>
+            <button type="button" class="grade-btn" data-grade="Зачет">Зачет</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="commentInput">Комментарий</label>
+          <textarea id="commentInput" class="textarea" placeholder="Замечания или похвала..."></textarea>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Быстрые шаблоны</span>
+          <div class="tpl-chips" id="tplChips">
+            <button type="button" class="tpl-chip" data-text="Нет вывода">Нет вывода</button>
+            <button type="button" class="tpl-chip" data-text="Оформить по стандарту">Оформить по стандарту</button>
+            <button type="button" class="tpl-chip" data-text="Не приложены скриншоты">Не приложены скриншоты</button>
+            <button type="button" class="tpl-chip" data-text="Не тот вариант">Не тот вариант</button>
+            <button type="button" class="tpl-chip" data-text="Нет титульного листа">Нет титульного листа</button>
+            <button type="button" class="tpl-chip" data-text="Добавить пояснения к расчетам">Добавить пояснения</button>
+          </div>
+        </div>
+
+        <div class="verdict-actions">
+          <button type="button" id="approveNextBtn" class="btn btn-success" style="width:100%; padding:10px;">
+            Зачесть и далее (Ctrl+Enter)
+          </button>
+          <button type="button" id="reworkNextBtn" class="btn btn-danger" style="width:100%; padding:9px;">
+            На доработку
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var initialSubmissionId = {{ initial_submission_id|tojson }};
+
+  var fDisc = document.getElementById("filterDiscipline");
+  var fGroup = document.getElementById("filterGroup");
+  var fDate = document.getElementById("filterDate");
+  var fSearch = document.getElementById("filterSearch");
+  var statusPills = document.querySelectorAll(".status-pill");
+  var refreshBtn = document.getElementById("refreshBtn");
+
+  var queueList = document.getElementById("queueList");
+  var queueCounter = document.getElementById("queueCounter");
+
+  var viewerBar = document.getElementById("viewerBar");
+  var vStudentName = document.getElementById("vStudentName");
+  var vMeta = document.getElementById("vMeta");
+  var vRawLink = document.getElementById("vRawLink");
+  var vNewTabLink = document.getElementById("vNewTabLink");
+  var pdfFrame = document.getElementById("pdfFrame");
+  var viewerPlaceholder = document.getElementById("viewerPlaceholder");
+
+  var verdictEmpty = document.getElementById("verdictEmpty");
+  var verdictForm = document.getElementById("verdictForm");
+  var rTitle = document.getElementById("rTitle");
+  var rSubInfo = document.getElementById("rSubInfo");
+  var rStatusBadge = document.getElementById("rStatusBadge");
+  var gradeBtns = document.querySelectorAll(".grade-btn");
+  var commentInput = document.getElementById("commentInput");
+  var approveNextBtn = document.getElementById("approveNextBtn");
+  var reworkNextBtn = document.getElementById("reworkNextBtn");
+
+  var state = {
+    discipline: "",
+    group_name: "",
+    lesson_date: "",
+    status: initialSubmissionId ? "all" : "pending",
+    q: "",
+    submissions: [],
+    activeId: initialSubmissionId || null,
+    selectedGrade: ""
+  };
+
+  var pdfPollTimer = null;
+  var searchTimer = null;
+
+  function syncStatusPills() {
+    statusPills.forEach(function (p) {
+      p.classList.toggle("active", p.getAttribute("data-status") === state.status);
+    });
+  }
+  syncStatusPills();
+
+  function statusBadgeHtml(sub) {
+    if (sub.status === "approved") {
+      return '<span class="badge badge-approved">Зачтено' + (sub.grade ? " (" + escapeHtml(sub.grade) + ")" : "") + "</span>";
+    }
+    if (sub.status === "rework") {
+      return '<span class="badge badge-rework">На доработку</span>';
+    }
+    return '<span class="badge badge-pending">На проверке</span>';
+  }
+
+  function setGradeSelection(grade) {
+    state.selectedGrade = grade || "";
+    gradeBtns.forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-grade") === state.selectedGrade);
+    });
+  }
+
+  function renderFilterOptions(data) {
+    var prevDisc = state.discipline;
+    fDisc.innerHTML = '<option value="">Все дисциплины</option>' +
+      (data.disciplines || []).map(function (d) {
+        return '<option value="' + escapeHtml(d.name) + '">' +
+          escapeHtml(d.name) + ' [' + d.pending_count + ']</option>';
+      }).join("");
+    fDisc.value = prevDisc;
+    if (fDisc.value !== prevDisc) state.discipline = "";
+
+    var prevGrp = state.group_name;
+    fGroup.innerHTML = '<option value="">Все группы</option>' +
+      (data.groups || []).map(function (g) {
+        return '<option value="' + escapeHtml(g.name) + '">' +
+          escapeHtml(g.name) + ' [' + g.pending_count + ']</option>';
+      }).join("");
+    fGroup.value = prevGrp;
+    if (fGroup.value !== prevGrp) state.group_name = "";
+
+    var prevDate = state.lesson_date;
+    fDate.innerHTML = '<option value="">Все даты</option>' +
+      (data.lesson_dates || []).map(function (dt) {
+        return '<option value="' + escapeHtml(dt.lesson_date) + '">' +
+          escapeHtml(dt.lesson_date) + ' [' + dt.pending_count + ']</option>';
+      }).join("");
+    fDate.value = prevDate;
+    if (fDate.value !== prevDate) state.lesson_date = "";
+
+    var sc = data.status_counts || {};
+    document.getElementById("cntPending").textContent = sc.pending || 0;
+    document.getElementById("cntRework").textContent = sc.rework || 0;
+    document.getElementById("cntApproved").textContent = sc.approved || 0;
+    document.getElementById("cntAll").textContent = sc.all || 0;
+  }
+
+  function renderQueue() {
+    queueCounter.textContent = String(state.submissions.length);
+    if (!state.submissions.length) {
+      queueList.innerHTML = '<div style="padding:16px; font-size:12px;" class="muted">Нет работ по текущему фильтру.</div>';
+      return;
+    }
+
+    queueList.innerHTML = state.submissions.map(function (s) {
+      var active = s.id === state.activeId ? " active" : "";
+      var dot = s.status === "approved" ? "●" : (s.status === "rework" ? "↩" : "○");
+      var dotClass = s.status === "approved" ? "badge-approved" : (s.status === "rework" ? "badge-rework" : "badge-pending");
+      return (
+        '<button type="button" class="queue-item' + active + '" data-id="' + s.id + '">' +
+          '<div class="queue-item-top">' +
+            '<span class="queue-name">' + escapeHtml(s.student_name) + '</span>' +
+            '<span class="badge ' + dotClass + '">' +
+              (s.status === "approved" && s.grade ? escapeHtml(s.grade) : dot) +
+            '</span>' +
+          '</div>' +
+          '<div class="queue-meta">' +
+            '<span>' + escapeHtml(s.group_name) + ' · ' + escapeHtml(s.lesson_date) + '</span>' +
+            '<span>' + (s.pdf_status === "converting" ? "PDF..." : "") + '</span>' +
+          '</div>' +
+        '</button>'
+      );
+    }).join("");
+
+    queueList.querySelectorAll(".queue-item").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        selectSubmission(Number(btn.getAttribute("data-id")));
+      });
+    });
+
+    var activeEl = queueList.querySelector(".queue-item.active");
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function renderActiveViewer(sub) {
+    clearTimeout(pdfPollTimer);
+    if (!sub) {
+      viewerBar.style.display = "none";
+      pdfFrame.style.display = "none";
+      pdfFrame.src = "about:blank";
+      viewerPlaceholder.style.display = "flex";
+      viewerPlaceholder.innerHTML =
+        '<div style="font-size:15px; font-weight:600;">Очередь пуста</div>' +
+        '<div style="font-size:12px;">Все отчеты по выбранному фильтру проверены или отсутствуют.</div>';
+      verdictForm.style.display = "none";
+      verdictEmpty.style.display = "block";
+      return;
+    }
+
+    viewerBar.style.display = "flex";
+    vStudentName.textContent = sub.student_name;
+    vMeta.textContent = sub.group_name + " · " + sub.discipline + " · " + sub.lesson_date;
+    vRawLink.href = "/api/teacher/submissions/" + sub.id + "/raw";
+
+    verdictEmpty.style.display = "none";
+    verdictForm.style.display = "flex";
+    rTitle.textContent = sub.assignment_title;
+    rSubInfo.textContent = "Файл: " + sub.original_filename + " (" + sub.submitted_at + ")";
+    rStatusBadge.innerHTML = statusBadgeHtml(sub);
+    setGradeSelection(sub.grade || "");
+    commentInput.value = sub.comment || "";
+
+    if (sub.pdf_status === "ready") {
+      var pdfUrl = "/api/teacher/submissions/" + sub.id + "/pdf?t=" + encodeURIComponent(sub.submitted_at) + "#view=FitH";
+      vNewTabLink.href = pdfUrl;
+      vNewTabLink.style.display = "inline-flex";
+      viewerPlaceholder.style.display = "none";
+      pdfFrame.style.display = "block";
+      if (pdfFrame.getAttribute("data-loaded-key") !== sub.id + "_" + sub.submitted_at) {
+        pdfFrame.src = pdfUrl;
+        pdfFrame.setAttribute("data-loaded-key", sub.id + "_" + sub.submitted_at);
+      }
+    } else if (sub.pdf_status === "converting") {
+      vNewTabLink.style.display = "none";
+      pdfFrame.style.display = "none";
+      pdfFrame.removeAttribute("data-loaded-key");
+      viewerPlaceholder.style.display = "flex";
+      viewerPlaceholder.innerHTML =
+        '<div style="font-size:15px; font-weight:600;">Конвертация документа в PDF...</div>' +
+        '<div style="font-size:12px;">LibreOffice обрабатывает ' + escapeHtml(sub.original_filename) + '. Отчет откроется автоматически.</div>';
+      pdfPollTimer = setTimeout(function () { pollSubmissionPdf(sub.id); }, 1500);
+    } else {
+      vNewTabLink.style.display = "none";
+      pdfFrame.style.display = "none";
+      pdfFrame.removeAttribute("data-loaded-key");
+      viewerPlaceholder.style.display = "flex";
+      viewerPlaceholder.innerHTML =
+        '<div style="font-size:15px; font-weight:600; color:var(--danger);">Не удалось сформировать PDF-превью</div>' +
+        '<div style="font-size:12px; max-width:460px;">' + escapeHtml(sub.pdf_error || "Ошибка конвертации") + '</div>' +
+        '<a href="/api/teacher/submissions/' + sub.id + '/raw" class="btn btn-primary" style="margin-top:6px;">Скачать исходный файл</a>';
+    }
+  }
+
+  async function pollSubmissionPdf(subId) {
+    if (state.activeId !== subId) return;
+    try {
+      var res = await fetch("/api/teacher/submissions/" + subId);
+      if (!res.ok) return;
+      var updated = await res.json();
+      var idx = state.submissions.findIndex(function (x) { return x.id === subId; });
+      if (idx !== -1) state.submissions[idx] = updated;
+      if (state.activeId === subId) {
+        renderQueue();
+        renderActiveViewer(updated);
+      }
+    } catch (_) {}
+  }
+
+  function selectSubmission(subId) {
+    state.activeId = subId;
+    renderQueue();
+    var sub = state.submissions.find(function (x) { return x.id === subId; }) || null;
+    renderActiveViewer(sub);
+  }
+
+  async function loadReviewData(preferredNextId) {
+    var params = new URLSearchParams({
+      discipline: state.discipline,
+      group_name: state.group_name,
+      lesson_date: state.lesson_date,
+      status: state.status,
+      q: state.q
+    });
+
+    try {
+      var res = await fetch("/api/teacher/review/data?" + params.toString());
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      var data = await res.json();
+      renderFilterOptions(data);
+      state.submissions = data.submissions || [];
+
+      var nextId = null;
+      if (preferredNextId && state.submissions.some(function (x) { return x.id === preferredNextId; })) {
+        nextId = preferredNextId;
+      } else if (state.activeId && state.submissions.some(function (x) { return x.id === state.activeId; })) {
+        nextId = state.activeId;
+      } else if (state.submissions.length) {
+        var firstPending = state.submissions.find(function (x) { return x.status === "pending"; });
+        nextId = firstPending ? firstPending.id : state.submissions[0].id;
+      }
+
+      state.activeId = nextId;
+      renderQueue();
+      var activeSub = state.submissions.find(function (x) { return x.id === state.activeId; }) || null;
+      renderActiveViewer(activeSub);
+    } catch (e) {
+      showToast("Ошибка загрузки очереди");
+    }
+  }
+
+  function findNextPendingAfter(currentId) {
+    var idx = state.submissions.findIndex(function (x) { return x.id === currentId; });
+    for (var i = idx + 1; i < state.submissions.length; i++) {
+      if (state.submissions[i].status === "pending") return state.submissions[i].id;
+    }
+    for (var j = 0; j < idx; j++) {
+      if (state.submissions[j].status === "pending") return state.submissions[j].id;
+    }
+    if (idx + 1 < state.submissions.length) return state.submissions[idx + 1].id;
+    if (idx - 1 >= 0) return state.submissions[idx - 1].id;
+    return null;
+  }
+
+  async function submitVerdict(newStatus) {
+    if (!state.activeId) return;
+    var currentId = state.activeId;
+    var nextId = findNextPendingAfter(currentId);
+
+    approveNextBtn.disabled = true;
+    reworkNextBtn.disabled = true;
+
+    try {
+      var res = await fetch("/api/teacher/submissions/" + currentId + "/verdict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: newStatus,
+          grade: newStatus === "approved" ? state.selectedGrade : "",
+          comment: commentInput.value
+        })
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || "Ошибка сохранения вердикта");
+        return;
+      }
+      showToast(newStatus === "approved" ? "Зачтено" : "Отправлено на доработку");
+      pdfFrame.removeAttribute("data-loaded-key");
+      state.activeId = null;
+      await loadReviewData(nextId);
+    } catch (e) {
+      showToast("Сетевая ошибка");
+    } finally {
+      approveNextBtn.disabled = false;
+      reworkNextBtn.disabled = false;
+    }
+  }
+
+  // События фильтров
+  fDisc.addEventListener("change", function () {
+    state.discipline = fDisc.value;
+    state.activeId = null;
+    loadReviewData();
+  });
+  fGroup.addEventListener("change", function () {
+    state.group_name = fGroup.value;
+    state.activeId = null;
+    loadReviewData();
+  });
+  fDate.addEventListener("change", function () {
+    state.lesson_date = fDate.value;
+    state.activeId = null;
+    loadReviewData();
+  });
+  statusPills.forEach(function (pill) {
+    pill.addEventListener("click", function () {
+      state.status = pill.getAttribute("data-status");
+      syncStatusPills();
+      state.activeId = null;
+      loadReviewData();
+    });
+  });
+  fSearch.addEventListener("input", function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      state.q = fSearch.value.trim();
+      state.activeId = null;
+      loadReviewData();
+    }, 180);
+  });
+  refreshBtn.addEventListener("click", function () {
+    loadReviewData(state.activeId);
+  });
+
+  // Оценка и шаблоны
+  gradeBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var g = btn.getAttribute("data-grade");
+      setGradeSelection(state.selectedGrade === g ? "" : g);
+    });
+  });
+
+  document.getElementById("tplChips").addEventListener("click", function (e) {
+    var chip = e.target.closest(".tpl-chip");
+    if (!chip) return;
+    var text = chip.getAttribute("data-text");
+    var cur = commentInput.value.trim();
+    commentInput.value = cur ? (cur + (cur.endsWith(".") || cur.endsWith(";") ? " " : "; ") + text) : text;
+    commentInput.focus();
+  });
+
+  approveNextBtn.addEventListener("click", function () { submitVerdict("approved"); });
+  reworkNextBtn.addEventListener("click", function () { submitVerdict("rework"); });
+
+  // Горячие клавиши для ускорения конвейера
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey && e.key === "Enter" && state.activeId) {
+      e.preventDefault();
+      submitVerdict("approved");
+    } else if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      if (!state.submissions.length) return;
+      e.preventDefault();
+      var idx = state.submissions.findIndex(function (x) { return x.id === state.activeId; });
+      var nextIdx = e.key === "ArrowDown"
+        ? Math.min(state.submissions.length - 1, idx + 1)
+        : Math.max(0, idx - 1);
+      selectSubmission(state.submissions[nextIdx].id);
+    }
+  });
+
+  loadReviewData(initialSubmissionId);
+})();
+</script>
+{% endblock %}

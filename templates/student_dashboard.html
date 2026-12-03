@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}Мои задания — LabFlow{% endblock %}
+
+{% block topbar_right %}
+  <span class="user-pill" title="{{ student.full_name }} ({{ student.group_name }})">
+    {{ student.group_name }} · {{ student.full_name }}
+  </span>
+{% endblock %}
+
+{% block logout_btn %}
+  <a href="/logout" class="btn btn-sm">Выйти</a>
+{% endblock %}
+
+{% block content %}
+<main class="container" style="max-width: 960px;">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
+    <div>
+      <h1 style="margin:0; font-size:20px;">Задания группы {{ student.group_name }}</h1>
+      <div class="muted" style="font-size:12px; margin-top:2px;">
+        Форматы отчетов: .pdf, .docx, .doc (до {{ max_upload_mb }} МБ)
+      </div>
+    </div>
+    <div style="min-width:220px;">
+      <select id="disciplineFilter" class="select">
+        <option value="">Все дисциплины</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="assignmentsFeed" style="display:flex; flex-direction:column; gap:12px;">
+    <div class="card muted">Загрузка заданий...</div>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var MAX_MB = {{ max_upload_mb }};
+  var MAX_BYTES = MAX_MB * 1024 * 1024;
+  var discSelect = document.getElementById("disciplineFilter");
+  var feedEl = document.getElementById("assignmentsFeed");
+  var currentDisc = "";
+  var pollTimer = null;
+
+  function statusBadge(item) {
+    if (!item.submission_id) {
+      return '<span class="badge badge-neutral">Не сдано</span>';
+    }
+    if (item.sub_status === "approved") {
+      var gradeTxt = item.sub_grade ? " · Оценка: " + escapeHtml(item.sub_grade) : "";
+      return '<span class="badge badge-approved">Зачтено' + gradeTxt + '</span>';
+    }
+    if (item.sub_status === "rework") {
+      return '<span class="badge badge-rework">На доработку</span>';
+    }
+    return '<span class="badge badge-pending">На проверке</span>';
+  }
+
+  function pdfBadge(item) {
+    if (!item.submission_id) return "";
+    if (item.sub_pdf_status === "converting") {
+      return '<span class="badge badge-pending">Конвертация в PDF...</span>';
+    }
+    if (item.sub_pdf_status === "failed") {
+      return '<span class="badge badge-rework" title="' + escapeHtml(item.sub_pdf_error || "") + '">Ошибка PDF</span>';
+    }
+    return '<a href="/api/student/submissions/' + item.submission_id + '/pdf" target="_blank" class="badge badge-neutral">Открыть PDF</a>';
+  }
+
+  function renderFeed(items) {
+    if (!items.length) {
+      feedEl.innerHTML = '<div class="card muted">Для вашей группы пока нет заданий по выбранному фильтру.</div>';
+      return;
+    }
+
+    feedEl.innerHTML = items.map(function (a) {
+      var canUpload = !a.submission_id || a.sub_status === "rework" || a.sub_status === "pending";
+      var isRework = a.sub_status === "rework";
+      var btnLabel = isRework
+        ? "Отправить исправленную версию"
+        : (a.submission_id ? "Заменить отправленный файл" : "Отправить отчет");
+
+      return (
+        '<article class="card" data-assignment-id="' + a.id + '">' +
+          '<div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:10px;">' +
+            '<div>' +
+              '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">' +
+                '<span class="badge badge-neutral">' + escapeHtml(a.discipline) + '</span>' +
+                '<span class="muted mono" style="font-size:12px;">' + escapeHtml(a.lesson_date) + '</span>' +
+                statusBadge(a) +
+                pdfBadge(a) +
+              '</div>' +
+              '<h2 style="margin:0; font-size:16px;">' + escapeHtml(a.title) + '</h2>' +
+            '</div>' +
+            (a.source_filename
+              ? '<a href="/api/assignments/' + a.id + '/download" class="btn btn-sm">Скачать задание (' + escapeHtml(a.source_filename) + ')</a>'
+              : '') +
+          '</div>' +
+
+          (a.description
+            ? '<p style="margin:10px 0 0; white-space:pre-line; font-size:13px;" class="muted">' + escapeHtml(a.description) + '</p>'
+            : '') +
+
+          (a.submission_id
+            ? '<div style="margin-top:12px; padding:10px; background:var(--surface-2); border-radius:var(--radius-sm); border:1px solid var(--border); font-size:12px;">' +
+                '<div><strong>Загружен файл:</strong> ' + escapeHtml(a.sub_filename) +
+                ' <span class="muted">(' + escapeHtml(a.sub_submitted_at) + ')</span></div>' +
+                (a.sub_comment
+                  ? '<div style="margin-top:6px;"><strong>Комментарий преподавателя:</strong> <span style="white-space:pre-line;">' + escapeHtml(a.sub_comment) + '</span></div>'
+                  : '') +
+              '</div>'
+            : '') +
+
+          (canUpload
+            ? '<form class="upload-form" data-id="' + a.id + '" style="margin-top:12px; display:flex; flex-direction:column; gap:8px;">' +
+                '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">' +
+                  '<input type="file" name="file" accept=".pdf,.docx,.doc" class="input" style="max-width:340px; padding:5px;" required>' +
+                  '<button type="submit" class="btn ' + (isRework ? "btn-danger" : "btn-primary") + '">' + btnLabel + '</button>' +
+                '</div>' +
+                '<div class="upload-progress-wrap" style="display:none;">' +
+                  '<div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px;" class="muted">' +
+                    '<span class="upload-status-text">Загрузка...</span>' +
+                    '<span class="upload-pct">0%</span>' +
+                  '</div>' +
+                  '<div class="progress-track"><div class="progress-fill"></div></div>' +
+                '</div>' +
+                '<div class="upload-err alert-error" style="display:none;"></div>' +
+              '</form>'
+            : '') +
+        '</article>'
+      );
+    }).join("");
+
+    document.querySelectorAll(".upload-form").forEach(bindUploadForm);
+  }
+
+  function bindUploadForm(form) {
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var aid = form.getAttribute("data-id");
+      var fileInput = form.querySelector('input[type="file"]');
+      var errEl = form.querySelector(".upload-err");
+      var progWrap = form.querySelector(".upload-progress-wrap");
+      var progFill = form.querySelector(".progress-fill");
+      var progPct = form.querySelector(".upload-pct");
+      var progText = form.querySelector(".upload-status-text");
+      var btn = form.querySelector('button[type="submit"]');
+
+      errEl.style.display = "none";
+      var file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        errEl.textContent = "Выберите файл отчета";
+        errEl.style.display = "block";
+        return;
+      }
+
+      var lower = file.name.toLowerCase();
+      if (!lower.endsWith(".pdf") && !lower.endsWith(".docx") && !lower.endsWith(".doc")) {
+        errEl.textContent = "Допустимы только файлы .pdf, .docx или .doc";
+        errEl.style.display = "block";
+        return;
+      }
+      if (file.size > MAX_BYTES) {
+        errEl.textContent = "Файл превышает допустимый размер " + MAX_MB + " МБ";
+        errEl.style.display = "block";
+        return;
+      }
+
+      var formData = new FormData();
+      formData.append("file", file);
+
+      progWrap.style.display = "block";
+      progFill.style.width = "0%";
+      progPct.textContent = "0%";
+      progText.textContent = "Загрузка файла...";
+      btn.disabled = true;
+
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/student/assignments/" + aid + "/submit", true);
+
+      xhr.upload.onprogress = function (ev) {
+        if (ev.lengthComputable) {
+          var pct = Math.round((ev.loaded / ev.total) * 100);
+          progFill.style.width = pct + "%";
+          progPct.textContent = pct + "%";
+          if (pct === 100) {
+            progText.textContent = "Обработка на сервере...";
+          }
+        }
+      };
+
+      xhr.onload = function () {
+        btn.disabled = false;
+        var resp = {};
+        try { resp = JSON.parse(xhr.responseText); } catch (_) {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          showToast("Отчет отправлен");
+          loadAssignments();
+        } else {
+          progWrap.style.display = "none";
+          errEl.textContent = resp.detail || "Ошибка загрузки файла";
+          errEl.style.display = "block";
+        }
+      };
+
+      xhr.onerror = function () {
+        btn.disabled = false;
+        progWrap.style.display = "none";
+        errEl.textContent = "Сетевая ошибка при загрузке";
+        errEl.style.display = "block";
+      };
+
+      xhr.send(formData);
+    });
+  }
+
+  async function loadAssignments() {
+    clearTimeout(pollTimer);
+    try {
+      var url = "/api/student/assignments" + (currentDisc ? "?discipline=" + encodeURIComponent(currentDisc) : "");
+      var res = await fetch(url);
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      var data = await res.json();
+
+      var prevVal = discSelect.value;
+      discSelect.innerHTML = '<option value="">Все дисциплины</option>' +
+        (data.disciplines || []).map(function (d) {
+          return '<option value="' + escapeHtml(d) + '">' + escapeHtml(d) + '</option>';
+        }).join("");
+      discSelect.value = prevVal;
+
+      var items = data.assignments || [];
+      renderFeed(items);
+
+      if (items.some(function (x) { return x.sub_pdf_status === "converting"; })) {
+        pollTimer = setTimeout(loadAssignments, 2000);
+      }
+    } catch (e) {
+      feedEl.innerHTML = '<div class="alert-error">Ошибка загрузки заданий</div>';
+    }
+  }
+
+  discSelect.addEventListener("change", function () {
+    currentDisc = discSelect.value;
+    loadAssignments();
+  });
+
+  loadAssignments();
+})();
+</script>
+{% endblock %}
