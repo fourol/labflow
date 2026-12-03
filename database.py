@@ -48,6 +48,12 @@ def init_db() -> None:
     with db_session() as conn:
         conn.executescript(
             """
+            -- Таблица учебных групп
+            CREATE TABLE IF NOT EXISTS groups (
+                name TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            );
+
             -- Таблица студентов (группа + ФИО + 4-значный PIN)
             CREATE TABLE IF NOT EXISTS students (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,5 +122,9 @@ def init_db() -> None:
                 ON submissions(assignment_id);
             CREATE INDEX IF NOT EXISTS idx_submissions_status_assignment
                 ON submissions(status, assignment_id);
+
+            -- Синхронизируем существующие группы из students в groups
+            INSERT OR IGNORE INTO groups (name)
+            SELECT DISTINCT group_name FROM students;
             """
         )

@@ -1,41 +1,37 @@
 {% extends "base.html" %}
-{% block title %}Вход — LabFlow{% endblock %}
+{% block title %}Вход в систему — LabFlow{% endblock %}
 
 {% block content %}
 <main class="auth-wrap">
   <section class="card auth-card">
-    <div class="auth-tabs" role="tablist">
-      <button type="button" class="auth-tab active" data-tab="student">Студент</button>
-      <button type="button" class="auth-tab" data-tab="teacher">Преподаватель</button>
-    </div>
+    <h1 class="card-title">Вход в систему</h1>
 
-    <!-- Вход студента -->
-    <form id="studentForm" style="display:flex; flex-direction:column; gap:14px;">
+    <form id="loginForm" style="display:flex; flex-direction:column; gap:12px;">
       <div class="field">
-        <label class="field-label" for="groupSelect">1. Выберите вашу группу</label>
+        <label class="field-label" for="groupSelect">Группа</label>
         <select id="groupSelect" class="select" required>
-          <option value="">— Выберите группу —</option>
+          <option value="">Выберите группу</option>
           {% for g in groups %}
-            <option value="{{ g.group_name }}">{{ g.group_name }} ({{ g.student_count }} чел.)</option>
+            <option value="{{ g.group_name }}">{{ g.group_name }} ({{ g.student_count }})</option>
           {% endfor %}
         </select>
       </div>
 
-      <div id="studentPickerWrap" class="field" style="display:none;">
-        <label class="field-label" for="studentSearch">2. Найдите фамилию и выберите себя</label>
+      <div id="pickerWrap" class="field" style="display:none;">
+        <label class="field-label" for="nameSearch">Фамилия</label>
         <input
           type="text"
-          id="studentSearch"
+          id="nameSearch"
           class="input"
           placeholder="Начните вводить фамилию..."
           autocomplete="off"
         >
-        <div id="studentList" class="student-picker-list"></div>
-        <div id="selectedStudentBanner" class="muted" style="font-size:12px; margin-top:4px;"></div>
+        <div id="personList" class="student-picker-list"></div>
+        <div id="selectedBanner" class="muted" style="font-size:12px; margin-top:2px;"></div>
       </div>
 
       <div id="pinWrap" class="field" style="display:none;">
-        <label class="field-label" for="pinInput">3. Введите 4-значный PIN-код</label>
+        <label class="field-label" for="pinInput">PIN-код (4 цифры)</label>
         <input
           type="password"
           id="pinInput"
@@ -44,31 +40,15 @@
           maxlength="4"
           placeholder="••••"
           required
-          style="letter-spacing: 0.35em; font-size: 16px;"
+          style="letter-spacing: 0.3em; font-size: 15px;"
         >
       </div>
 
-      <div id="studentError" class="alert-error" style="display:none;"></div>
+      <div id="loginError" class="alert-error" style="display:none;"></div>
 
-      <button type="submit" id="studentSubmitBtn" class="btn btn-primary" disabled>
-        Войти в кабинет студента
+      <button type="submit" id="submitBtn" class="btn btn-primary" disabled>
+        Войти
       </button>
-    </form>
-
-    <!-- Вход преподавателя -->
-    <form id="teacherForm" style="display:none; flex-direction:column; gap:14px;">
-      <div class="field">
-        <label class="field-label" for="teacherPassword">Мастер-пароль преподавателя</label>
-        <input
-          type="password"
-          id="teacherPassword"
-          class="input"
-          placeholder="Введите пароль из .env"
-          required
-        >
-      </div>
-      <div id="teacherError" class="alert-error" style="display:none;"></div>
-      <button type="submit" class="btn btn-primary">Войти в панель проверки</button>
     </form>
   </section>
 </main>
@@ -77,44 +57,28 @@
 {% block scripts %}
 <script>
 (function () {
-  var tabs = document.querySelectorAll(".auth-tab");
-  var studentForm = document.getElementById("studentForm");
-  var teacherForm = document.getElementById("teacherForm");
-
-  tabs.forEach(function (tab) {
-    tab.addEventListener("click", function () {
-      tabs.forEach(function (t) { t.classList.remove("active"); });
-      tab.classList.add("active");
-      var mode = tab.getAttribute("data-tab");
-      studentForm.style.display = mode === "student" ? "flex" : "none";
-      teacherForm.style.display = mode === "teacher" ? "flex" : "none";
-      if (mode === "teacher") {
-        document.getElementById("teacherPassword").focus();
-      }
-    });
-  });
-
   var groupSelect = document.getElementById("groupSelect");
-  var pickerWrap = document.getElementById("studentPickerWrap");
-  var studentSearch = document.getElementById("studentSearch");
-  var studentList = document.getElementById("studentList");
-  var selectedBanner = document.getElementById("selectedStudentBanner");
+  var pickerWrap = document.getElementById("pickerWrap");
+  var nameSearch = document.getElementById("nameSearch");
+  var personList = document.getElementById("personList");
+  var selectedBanner = document.getElementById("selectedBanner");
   var pinWrap = document.getElementById("pinWrap");
   var pinInput = document.getElementById("pinInput");
-  var submitBtn = document.getElementById("studentSubmitBtn");
-  var studentErr = document.getElementById("studentError");
+  var submitBtn = document.getElementById("submitBtn");
+  var loginError = document.getElementById("loginError");
+  var loginForm = document.getElementById("loginForm");
 
-  var groupStudents = [];
-  var selectedStudent = null;
+  var groupPeople = [];
+  var selectedPerson = null;
 
-  function showStudentError(msg) {
-    studentErr.textContent = msg;
-    studentErr.style.display = msg ? "block" : "none";
+  function showError(msg) {
+    loginError.textContent = msg;
+    loginError.style.display = msg ? "block" : "none";
   }
 
-  function renderStudents() {
-    var q = studentSearch.value.trim().toLowerCase();
-    var filtered = groupStudents.filter(function (s) {
+  function renderPeople() {
+    var q = nameSearch.value.trim().toLowerCase();
+    var filtered = groupPeople.filter(function (s) {
       return !q || s.full_name.toLowerCase().indexOf(q) !== -1;
     });
 
@@ -126,13 +90,13 @@
       });
     }
 
-    if (filtered.length === 0) {
-      studentList.innerHTML = '<div style="padding:10px; font-size:12px;" class="muted">Совпадений не найдено</div>';
+    if (!filtered.length) {
+      personList.innerHTML = '<div style="padding:8px 10px; font-size:12px;" class="muted">Совпадений не найдено</div>';
       return;
     }
 
-    studentList.innerHTML = filtered.map(function (s) {
-      var active = selectedStudent && selectedStudent.id === s.id ? " selected" : "";
+    personList.innerHTML = filtered.map(function (s) {
+      var active = selectedPerson && selectedPerson.id === s.id ? " selected" : "";
       return (
         '<button type="button" class="student-picker-item' + active + '" data-id="' + s.id + '">' +
         '<span>' + escapeHtml(s.full_name) + '</span>' +
@@ -141,15 +105,15 @@
       );
     }).join("");
 
-    studentList.querySelectorAll(".student-picker-item").forEach(function (btn) {
+    personList.querySelectorAll(".student-picker-item").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var id = Number(btn.getAttribute("data-id"));
-        selectedStudent = groupStudents.find(function (x) { return x.id === id; }) || null;
-        if (selectedStudent) {
-          selectedBanner.innerHTML = 'Выбран студент: <strong>' + escapeHtml(selectedStudent.full_name) + '</strong>';
+        selectedPerson = groupPeople.find(function (x) { return x.id === id; }) || null;
+        if (selectedPerson) {
+          selectedBanner.innerHTML = 'Выбрано: <strong>' + escapeHtml(selectedPerson.full_name) + '</strong>';
           pinWrap.style.display = "flex";
           submitBtn.disabled = false;
-          renderStudents();
+          renderPeople();
           pinInput.focus();
         }
       });
@@ -158,53 +122,53 @@
 
   groupSelect.addEventListener("change", async function () {
     var group = groupSelect.value;
-    selectedStudent = null;
+    selectedPerson = null;
     selectedBanner.textContent = "";
     pinInput.value = "";
     pinWrap.style.display = "none";
     submitBtn.disabled = true;
-    showStudentError("");
+    showError("");
 
     if (!group) {
       pickerWrap.style.display = "none";
-      groupStudents = [];
+      groupPeople = [];
       return;
     }
 
     pickerWrap.style.display = "flex";
-    studentSearch.value = "";
-    studentList.innerHTML = '<div style="padding:10px; font-size:12px;" class="muted">Загрузка списка группы...</div>';
+    nameSearch.value = "";
+    personList.innerHTML = '<div style="padding:8px 10px; font-size:12px;" class="muted">Загрузка...</div>';
 
     try {
       var res = await fetch("/api/public/students?group_name=" + encodeURIComponent(group));
       var data = await res.json();
-      groupStudents = data.students || [];
-      renderStudents();
-      studentSearch.focus();
+      groupPeople = data.students || [];
+      renderPeople();
+      nameSearch.focus();
     } catch (e) {
-      studentList.innerHTML = '<div style="padding:10px; font-size:12px;" class="muted">Ошибка загрузки списка</div>';
+      personList.innerHTML = '<div style="padding:8px 10px; font-size:12px;" class="muted">Ошибка загрузки списка</div>';
     }
   });
 
-  studentSearch.addEventListener("input", renderStudents);
-  studentSearch.addEventListener("keydown", function (e) {
+  nameSearch.addEventListener("input", renderPeople);
+  nameSearch.addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
       e.preventDefault();
-      var firstBtn = studentList.querySelector(".student-picker-item");
+      var firstBtn = personList.querySelector(".student-picker-item");
       if (firstBtn) firstBtn.click();
     }
   });
 
-  studentForm.addEventListener("submit", async function (e) {
+  loginForm.addEventListener("submit", async function (e) {
     e.preventDefault();
-    showStudentError("");
-    if (!selectedStudent) {
-      showStudentError("Выберите вашу фамилию из списка");
+    showError("");
+    if (!selectedPerson) {
+      showError("Выберите фамилию из списка");
       return;
     }
     var pin = pinInput.value.trim();
     if (!/^\d{4}$/.test(pin)) {
-      showStudentError("Введите 4-значный PIN-код");
+      showError("Введите 4-значный PIN-код");
       return;
     }
     submitBtn.disabled = true;
@@ -212,42 +176,18 @@
       var res = await fetch("/api/auth/student", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student_id: selectedStudent.id, pin: pin })
+        body: JSON.stringify({ student_id: selectedPerson.id, pin: pin })
       });
       var data = await res.json();
       if (!res.ok) {
-        showStudentError(data.detail || "Ошибка входа");
+        showError(data.detail || "Неверный PIN-код");
         submitBtn.disabled = false;
         return;
       }
       window.location.href = data.redirect || "/student";
     } catch (err) {
-      showStudentError("Не удалось подключиться к серверу");
+      showError("Ошибка соединения с сервером");
       submitBtn.disabled = false;
-    }
-  });
-
-  teacherForm.addEventListener("submit", async function (e) {
-    e.preventDefault();
-    var errEl = document.getElementById("teacherError");
-    errEl.style.display = "none";
-    var password = document.getElementById("teacherPassword").value;
-    try {
-      var res = await fetch("/api/auth/teacher", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: password })
-      });
-      var data = await res.json();
-      if (!res.ok) {
-        errEl.textContent = data.detail || "Неверный пароль";
-        errEl.style.display = "block";
-        return;
-      }
-      window.location.href = data.redirect || "/teacher";
-    } catch (err) {
-      errEl.textContent = "Ошибка сети";
-      errEl.style.display = "block";
     }
   });
 })();

@@ -51,4 +51,5 @@
    ```bash
    uvicorn main:app --host 0.0.0.0 --port 8000
    ```
-   После запуска откройте в браузере `http://localhost:8000`.
+   - Вход для студентов: `http://localhost:8000/` (`/login`)
+   - Вход для преподавателя: `http://localhost:8000/admin` (мастер-пароль из `.env`)

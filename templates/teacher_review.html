@@ -380,7 +380,7 @@
     try {
       var res = await fetch("/api/teacher/review/data?" + params.toString());
       if (res.status === 401) {
-        window.location.href = "/login";
+        window.location.href = "/admin";
         return;
       }
       var data = await res.json();

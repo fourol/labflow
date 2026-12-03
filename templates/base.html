@@ -17,16 +17,12 @@
 <body>
   <header class="topbar">
     <div class="topbar-left">
-      <a href="/" class="brand">
-        <span class="brand-dot"></span>
-        <span>LabFlow</span>
-      </a>
+      <a href="/" class="brand">LabFlow</a>
       {% block nav %}{% endblock %}
     </div>
     <div class="topbar-right">
       {% block topbar_right %}{% endblock %}
       <button type="button" id="themeToggle" class="btn btn-sm" title="Переключить тему">
-        <span id="themeIcon">◐</span>
         <span id="themeLabel">Тема</span>
       </button>
       {% block logout_btn %}{% endblock %}
@@ -43,7 +39,7 @@
       var label = document.getElementById("themeLabel");
       function syncLabel() {
         var cur = document.documentElement.getAttribute("data-theme") || "light";
-        if (label) label.textContent = cur === "dark" ? "Светлая" : "Темная";
+        if (label) label.textContent = cur === "dark" ? "Светлая тема" : "Темная тема";
       }
       syncLabel();
       if (btn) {
@@ -64,7 +60,7 @@
         clearTimeout(window._toastTimer);
         window._toastTimer = setTimeout(function () {
           el.classList.remove("show");
-        }, 2600);
+        }, 2500);
       };
 
       window.escapeHtml = function (str) {

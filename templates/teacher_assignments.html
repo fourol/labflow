@@ -196,7 +196,7 @@
 
   async function loadData() {
     var res = await fetch("/api/teacher/assignments");
-    if (res.status === 401) { window.location.href = "/login"; return; }
+    if (res.status === 401) { window.location.href = "/admin"; return; }
     var data = await res.json();
 
     var groups = data.groups || [];

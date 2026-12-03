@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Вход в управление — LabFlow{% endblock %}
+
+{% block content %}
+<main class="auth-wrap">
+  <section class="card auth-card">
+    <h1 class="card-title">Вход в панель управления</h1>
+    <form id="adminForm" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="field">
+        <label class="field-label" for="adminPassword">Пароль</label>
+        <input
+          type="password"
+          id="adminPassword"
+          class="input"
+          placeholder="Мастер-пароль из .env"
+          required
+          autofocus
+        >
+      </div>
+      <div id="adminError" class="alert-error" style="display:none;"></div>
+      <button type="submit" class="btn btn-primary">Войти</button>
+    </form>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById("adminForm");
+  var errEl = document.getElementById("adminError");
+  form.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    errEl.style.display = "none";
+    var password = document.getElementById("adminPassword").value;
+    try {
+      var res = await fetch("/api/auth/teacher", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: password })
+      });
+      var data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.detail || "Неверный пароль";
+        errEl.style.display = "block";
+        return;
+      }
+      window.location.href = data.redirect || "/teacher";
+    } catch (err) {
+      errEl.textContent = "Ошибка соединения";
+      errEl.style.display = "block";
+    }
+  });
+})();
+</script>
+{% endblock %}

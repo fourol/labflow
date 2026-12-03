@@ -6,7 +6,7 @@
 {% endblock %}
 
 {% block topbar_right %}
-  <span class="user-pill">Преподаватель</span>
+  <span class="user-pill">Администрирование</span>
 {% endblock %}
 
 {% block logout_btn %}
@@ -15,71 +15,37 @@
 
 {% block content %}
 <main class="container">
-  <div class="grid-2" style="grid-template-columns: minmax(300px, 430px) 1fr; align-items:start;">
-    <!-- Массовый импорт группы -->
-    <section class="card">
-      <h2 class="card-title">Массовый импорт группы</h2>
-      <form id="importForm" style="display:flex; flex-direction:column; gap:12px;">
-        <div class="field">
-          <label class="field-label" for="groupNameInput">Название группы</label>
-          <input
-            type="text"
-            id="groupNameInput"
-            class="input"
-            placeholder="Например: ИС-21"
-            required
-          >
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="namesTextarea">
-            Список фамилий / ФИО (столбцом из Excel или текста, по одному на строку)
-          </label>
-          <textarea
-            id="namesTextarea"
-            class="textarea"
-            rows="10"
-            placeholder="Иванов Иван&#10;Петрова Анна&#10;Сидоров Алексей"
-            required
-          ></textarea>
-        </div>
-
-        <div id="importErr" class="alert-error" style="display:none;"></div>
-        <button type="submit" id="importBtn" class="btn btn-primary">Создать студентов и выдать PIN</button>
-      </form>
-
-      <!-- Результат выдачи PIN -->
-      <div id="importResult" style="display:none; margin-top:16px; border-top:1px solid var(--border); padding-top:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-          <strong id="importSummary" style="font-size:13px;"></strong>
-          <div style="display:flex; gap:6px;">
-            <button type="button" id="copyPinsBtn" class="btn btn-sm">Копировать</button>
-            <a id="downloadPinsLink" href="#" class="btn btn-sm btn-primary">Скачать CSV</a>
-          </div>
-        </div>
-        <div class="table-wrap" style="max-height:260px; overflow-y:auto;">
-          <table>
-            <thead>
-              <tr><th>Студент</th><th>PIN</th></tr>
-            </thead>
-            <tbody id="importResultBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- Управление существующими группами -->
+  <div class="grid-2" style="grid-template-columns: 360px 1fr; align-items:start;">
+    <!-- Левая колонка: быстрое создание группы + список групп -->
     <section style="display:flex; flex-direction:column; gap:16px;">
       <div class="card">
-        <h2 class="card-title">Список групп</h2>
-        <div class="table-wrap">
+        <h2 class="card-title">Создать группу</h2>
+        <form id="createGroupForm" style="display:flex; gap:8px;">
+          <input
+            type="text"
+            id="newGroupInput"
+            class="input"
+            placeholder="Название (например, ИС-21)"
+            required
+          >
+          <button type="submit" class="btn btn-primary">Создать</button>
+        </form>
+        <div id="createGroupErr" class="alert-error" style="display:none; margin-top:8px;"></div>
+      </div>
+
+      <div class="card" style="padding:0;">
+        <div style="padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:12px; text-transform:uppercase; letter-spacing:0.02em;">Группы</strong>
+          <span id="groupsCount" class="mono muted" style="font-size:12px;">0</span>
+        </div>
+        <div class="table-wrap" style="border:none;">
           <table>
             <thead>
               <tr>
                 <th>Группа</th>
-                <th>Студентов</th>
-                <th>На проверке</th>
-                <th style="text-align:right;">Действия</th>
+                <th>Чел.</th>
+                <th>Пров.</th>
+                <th style="text-align:right;"></th>
               </tr>
             </thead>
             <tbody id="groupsTableBody">
@@ -88,23 +54,62 @@
           </table>
         </div>
       </div>
+    </section>
 
-      <div id="groupDetailCard" class="card" style="display:none;">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-          <h2 class="card-title" style="margin:0;">Состав группы <span id="detailGroupName"></span></h2>
-          <div style="display:flex; gap:6px;">
+    <!-- Правая колонка: управление составом выбранной группы -->
+    <section class="card" id="groupDetailCard">
+      <div id="noGroupSelected" class="muted" style="padding:20px 0;">
+        Создайте группу слева или выберите существующую для добавления студентов и выдачи PIN-кодов.
+      </div>
+
+      <div id="groupDetailContent" style="display:none; flex-direction:column; gap:14px;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid var(--border); padding-bottom:10px;">
+          <h2 class="card-title" style="margin:0;">Группа: <span id="detailGroupName"></span></h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" id="copyGroupPinsBtn" class="btn btn-sm">Копировать PIN-ы</button>
             <a id="exportGroupCsvLink" href="#" class="btn btn-sm btn-primary">Скачать CSV</a>
           </div>
         </div>
+
+        <!-- Быстрое добавление одного студента -->
+        <form id="addOneForm" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input
+            type="text"
+            id="singleStudentInput"
+            class="input"
+            style="flex:1; min-width:220px;"
+            placeholder="Добавить одного студента (Фамилия Имя) — Enter"
+            required
+          >
+          <button type="submit" class="btn btn-primary">Добавить</button>
+          <button type="button" id="toggleBulkBtn" class="btn">Вставить списком из Excel</button>
+        </form>
+
+        <!-- Массовая вставка из Excel -->
+        <form id="bulkImportForm" style="display:none; flex-direction:column; gap:8px; padding:12px; background:var(--surface-2); border:1px solid var(--border);">
+          <label class="field-label" for="bulkTextarea">Вставьте столбец фамилий / ФИО (по одному на строку):</label>
+          <textarea
+            id="bulkTextarea"
+            class="textarea"
+            rows="6"
+            placeholder="Иванов Иван&#10;Петрова Анна&#10;Сидоров Алексей"
+          ></textarea>
+          <div style="display:flex; gap:8px;">
+            <button type="submit" id="bulkImportBtn" class="btn btn-primary">Импортировать в группу</button>
+            <button type="button" id="cancelBulkBtn" class="btn">Скрыть</button>
+          </div>
+        </form>
+
+        <div id="detailErr" class="alert-error" style="display:none;"></div>
+
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>#</th>
+                <th style="width:44px;">#</th>
                 <th>Студент</th>
-                <th>PIN</th>
-                <th style="text-align:right;">Действия</th>
+                <th style="width:90px;">PIN</th>
+                <th style="text-align:right; width:190px;">Действия</th>
               </tr>
             </thead>
             <tbody id="studentsTableBody"></tbody>
@@ -119,94 +124,126 @@
 {% block scripts %}
 <script>
 (function () {
-  var importForm = document.getElementById("importForm");
-  var importErr = document.getElementById("importErr");
-  var importBtn = document.getElementById("importBtn");
-  var importResult = document.getElementById("importResult");
-  var importSummary = document.getElementById("importSummary");
-  var importResultBody = document.getElementById("importResultBody");
-  var copyPinsBtn = document.getElementById("copyPinsBtn");
-  var downloadPinsLink = document.getElementById("downloadPinsLink");
+  var createGroupForm = document.getElementById("createGroupForm");
+  var newGroupInput = document.getElementById("newGroupInput");
+  var createGroupErr = document.getElementById("createGroupErr");
 
   var groupsTbody = document.getElementById("groupsTableBody");
-  var detailCard = document.getElementById("groupDetailCard");
+  var groupsCount = document.getElementById("groupsCount");
+
+  var noGroupSelected = document.getElementById("noGroupSelected");
+  var groupDetailContent = document.getElementById("groupDetailContent");
   var detailGroupName = document.getElementById("detailGroupName");
-  var studentsTbody = document.getElementById("studentsTableBody");
-  var copyGroupPinsBtn = document.getElementById("copyGroupPinsBtn");
   var exportGroupCsvLink = document.getElementById("exportGroupCsvLink");
+  var copyGroupPinsBtn = document.getElementById("copyGroupPinsBtn");
 
-  var lastCreated = [];
-  var currentDetailStudents = [];
-  var currentDetailGroup = "";
+  var addOneForm = document.getElementById("addOneForm");
+  var singleStudentInput = document.getElementById("singleStudentInput");
+  var toggleBulkBtn = document.getElementById("toggleBulkBtn");
+  var bulkImportForm = document.getElementById("bulkImportForm");
+  var bulkTextarea = document.getElementById("bulkTextarea");
+  var cancelBulkBtn = document.getElementById("cancelBulkBtn");
+  var detailErr = document.getElementById("detailErr");
+  var studentsTbody = document.getElementById("studentsTableBody");
 
-  function copyText(text) {
-    navigator.clipboard.writeText(text).then(function () {
-      showToast("Список PIN-кодов скопирован");
-    }, function () {
-      showToast("Не удалось скопировать в буфер");
-    });
+  var allGroups = [];
+  var currentGroup = "";
+  var currentStudents = [];
+
+  function showDetailErr(msg) {
+    detailErr.textContent = msg;
+    detailErr.style.display = msg ? "block" : "none";
   }
 
-  async function loadGroups() {
-    var res = await fetch("/api/teacher/groups");
-    if (res.status === 401) { window.location.href = "/login"; return; }
-    var data = await res.json();
-    var groups = data.groups || [];
-
-    if (!groups.length) {
-      groupsTbody.innerHTML = '<tr><td colspan="4" class="muted">Группы еще не добавлены</td></tr>';
+  function renderGroupsTable() {
+    groupsCount.textContent = String(allGroups.length);
+    if (!allGroups.length) {
+      groupsTbody.innerHTML = '<tr><td colspan="4" class="muted">Групп пока нет</td></tr>';
       return;
     }
-
-    groupsTbody.innerHTML = groups.map(function (g) {
+    groupsTbody.innerHTML = allGroups.map(function (g) {
+      var cls = g.group_name === currentGroup ? "row-selected" : "";
       return (
-        '<tr>' +
+        '<tr class="' + cls + '" data-group="' + escapeHtml(g.group_name) + '" style="cursor:pointer;">' +
           '<td><strong>' + escapeHtml(g.group_name) + '</strong></td>' +
-          '<td>' + g.student_count + '</td>' +
+          '<td class="mono">' + g.student_count + '</td>' +
           '<td><span class="badge badge-pending">' + g.pending_count + '</span></td>' +
-          '<td style="text-align:right; white-space:nowrap;">' +
-            '<button type="button" class="btn btn-sm view-grp-btn" data-group="' + escapeHtml(g.group_name) + '">Состав и PIN</button> ' +
-            '<a href="/api/teacher/groups/' + encodeURIComponent(g.group_name) + '/export-pins" class="btn btn-sm">CSV</a> ' +
+          '<td style="text-align:right;">' +
             '<button type="button" class="btn btn-sm btn-ghost del-grp-btn" data-group="' + escapeHtml(g.group_name) + '" style="color:var(--danger);">Удалить</button>' +
           '</td>' +
         '</tr>'
       );
     }).join("");
 
-    groupsTbody.querySelectorAll(".view-grp-btn").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        loadGroupDetail(btn.getAttribute("data-group"));
+    groupsTbody.querySelectorAll("tr[data-group]").forEach(function (tr) {
+      tr.addEventListener("click", function (e) {
+        if (e.target.closest(".del-grp-btn")) return;
+        selectGroup(tr.getAttribute("data-group"));
       });
     });
 
     groupsTbody.querySelectorAll(".del-grp-btn").forEach(function (btn) {
-      btn.addEventListener("click", async function () {
+      btn.addEventListener("click", async function (e) {
+        e.stopPropagation();
         var gname = btn.getAttribute("data-group");
-        if (!confirm("Удалить группу " + gname + ", всех студентов и их отчеты?")) return;
-        var resDel = await fetch("/api/teacher/groups/" + encodeURIComponent(gname), { method: "DELETE" });
-        if (resDel.ok) {
+        if (!confirm("Удалить группу " + gname + ", всех студентов и отчеты?")) return;
+        var res = await fetch("/api/teacher/groups/" + encodeURIComponent(gname), { method: "DELETE" });
+        if (res.ok) {
           showToast("Группа удалена");
-          if (currentDetailGroup === gname) detailCard.style.display = "none";
-          loadGroups();
+          if (currentGroup === gname) currentGroup = "";
+          await loadGroups();
         }
       });
     });
   }
 
-  async function loadGroupDetail(groupName) {
-    currentDetailGroup = groupName;
-    detailCard.style.display = "block";
+  async function loadGroups(selectAfter) {
+    var res = await fetch("/api/teacher/groups");
+    if (res.status === 401) { window.location.href = "/admin"; return; }
+    var data = await res.json();
+    allGroups = data.groups || [];
+
+    if (selectAfter) {
+      currentGroup = selectAfter;
+    } else if (!currentGroup || !allGroups.some(function (g) { return g.group_name === currentGroup; })) {
+      currentGroup = allGroups.length ? allGroups[0].group_name : "";
+    }
+
+    renderGroupsTable();
+    if (currentGroup) {
+      await loadGroupStudents(currentGroup);
+    } else {
+      noGroupSelected.style.display = "block";
+      groupDetailContent.style.display = "none";
+    }
+  }
+
+  async function selectGroup(gname) {
+    currentGroup = gname;
+    renderGroupsTable();
+    await loadGroupStudents(gname);
+  }
+
+  async function loadGroupStudents(groupName) {
+    noGroupSelected.style.display = "none";
+    groupDetailContent.style.display = "flex";
     detailGroupName.textContent = groupName;
     exportGroupCsvLink.href = "/api/teacher/groups/" + encodeURIComponent(groupName) + "/export-pins";
+    showDetailErr("");
 
     var res = await fetch("/api/teacher/groups/" + encodeURIComponent(groupName) + "/students");
     var data = await res.json();
-    currentDetailStudents = data.students || [];
+    currentStudents = data.students || [];
 
-    studentsTbody.innerHTML = currentDetailStudents.map(function (s, idx) {
+    if (!currentStudents.length) {
+      studentsTbody.innerHTML = '<tr><td colspan="4" class="muted">В группе пока нет студентов. Добавьте их выше.</td></tr>';
+      return;
+    }
+
+    studentsTbody.innerHTML = currentStudents.map(function (s, idx) {
       return (
         '<tr>' +
-          '<td class="muted">' + (idx + 1) + '</td>' +
+          '<td class="muted mono">' + (idx + 1) + '</td>' +
           '<td>' + escapeHtml(s.full_name) + '</td>' +
           '<td class="mono"><strong>' + escapeHtml(s.pin) + '</strong></td>' +
           '<td style="text-align:right; white-space:nowrap;">' +
@@ -219,11 +256,10 @@
 
     studentsTbody.querySelectorAll(".reset-pin-btn").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        var sid = btn.getAttribute("data-id");
-        var r = await fetch("/api/teacher/students/" + sid + "/reset-pin", { method: "POST" });
+        var r = await fetch("/api/teacher/students/" + btn.getAttribute("data-id") + "/reset-pin", { method: "POST" });
         if (r.ok) {
           showToast("PIN обновлен");
-          loadGroupDetail(groupName);
+          loadGroupStudents(groupName);
         }
       });
     });
@@ -231,68 +267,95 @@
     studentsTbody.querySelectorAll(".del-stu-btn").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         if (!confirm("Удалить студента?")) return;
-        var sid = btn.getAttribute("data-id");
-        var r = await fetch("/api/teacher/students/" + sid, { method: "DELETE" });
+        var r = await fetch("/api/teacher/students/" + btn.getAttribute("data-id"), { method: "DELETE" });
         if (r.ok) {
           showToast("Студент удален");
-          loadGroupDetail(groupName);
-          loadGroups();
+          await loadGroups(groupName);
         }
       });
     });
   }
 
-  importForm.addEventListener("submit", async function (e) {
+  createGroupForm.addEventListener("submit", async function (e) {
     e.preventDefault();
-    importErr.style.display = "none";
-    var gname = document.getElementById("groupNameInput").value.trim();
-    var raw = document.getElementById("namesTextarea").value;
+    createGroupErr.style.display = "none";
+    var gname = newGroupInput.value.trim();
+    if (!gname) return;
 
-    importBtn.disabled = true;
-    try {
-      var res = await fetch("/api/teacher/groups/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ group_name: gname, raw_names: raw })
-      });
-      var data = await res.json();
-      if (!res.ok) {
-        importErr.textContent = data.detail || "Ошибка импорта";
-        importErr.style.display = "block";
-        return;
-      }
+    var res = await fetch("/api/teacher/groups/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ group_name: gname, raw_names: "" })
+    });
+    var data = await res.json();
+    if (!res.ok) {
+      createGroupErr.textContent = data.detail || "Ошибка создания группы";
+      createGroupErr.style.display = "block";
+      return;
+    }
+    newGroupInput.value = "";
+    showToast("Группа " + gname + " готова");
+    await loadGroups(data.group_name);
+    singleStudentInput.focus();
+  });
 
-      lastCreated = data.created || [];
-      importResult.style.display = "block";
-      importSummary.textContent =
-        "Добавлено: " + lastCreated.length +
-        (data.skipped && data.skipped.length ? " (пропущено дублей: " + data.skipped.length + ")" : "");
-      downloadPinsLink.href = "/api/teacher/groups/" + encodeURIComponent(data.group_name) + "/export-pins";
+  async function addNamesToCurrentGroup(rawNames) {
+    showDetailErr("");
+    if (!currentGroup) return false;
+    var res = await fetch("/api/teacher/groups/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ group_name: currentGroup, raw_names: rawNames })
+    });
+    var data = await res.json();
+    if (!res.ok) {
+      showDetailErr(data.detail || "Ошибка добавления");
+      return false;
+    }
+    var added = (data.created || []).length;
+    var skipped = (data.skipped || []).length;
+    showToast("Добавлено: " + added + (skipped ? ", дублей пропущено: " + skipped : ""));
+    await loadGroups(currentGroup);
+    return true;
+  }
 
-      importResultBody.innerHTML = lastCreated.map(function (s) {
-        return '<tr><td>' + escapeHtml(s.full_name) + '</td><td class="mono"><strong>' + escapeHtml(s.pin) + '</strong></td></tr>';
-      }).join("");
-
-      document.getElementById("namesTextarea").value = "";
-      showToast("Импорт завершен");
-      await loadGroups();
-      await loadGroupDetail(data.group_name);
-    } catch (err) {
-      importErr.textContent = "Сетевая ошибка";
-      importErr.style.display = "block";
-    } finally {
-      importBtn.disabled = false;
+  addOneForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var name = singleStudentInput.value.trim();
+    if (!name) return;
+    if (await addNamesToCurrentGroup(name)) {
+      singleStudentInput.value = "";
+      singleStudentInput.focus();
     }
   });
 
-  copyPinsBtn.addEventListener("click", function () {
-    var lines = lastCreated.map(function (s) { return s.full_name + "\t" + s.pin; });
-    copyText(lines.join("\n"));
+  toggleBulkBtn.addEventListener("click", function () {
+    var open = bulkImportForm.style.display === "flex";
+    bulkImportForm.style.display = open ? "none" : "flex";
+    if (!open) bulkTextarea.focus();
+  });
+  cancelBulkBtn.addEventListener("click", function () {
+    bulkImportForm.style.display = "none";
+  });
+
+  bulkImportForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var raw = bulkTextarea.value.trim();
+    if (!raw) {
+      showDetailErr("Вставьте список фамилий");
+      return;
+    }
+    if (await addNamesToCurrentGroup(raw)) {
+      bulkTextarea.value = "";
+      bulkImportForm.style.display = "none";
+    }
   });
 
   copyGroupPinsBtn.addEventListener("click", function () {
-    var lines = currentDetailStudents.map(function (s) { return s.full_name + "\t" + s.pin; });
-    copyText(lines.join("\n"));
+    var lines = currentStudents.map(function (s) { return s.full_name + "\t" + s.pin; });
+    navigator.clipboard.writeText(lines.join("\n")).then(function () {
+      showToast("Список PIN-кодов скопирован");
+    });
   });
 
   loadGroups();

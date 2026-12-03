@@ -379,7 +379,7 @@ class StudentLoginPayload(BaseModel):
 
 class GroupImportPayload(BaseModel):
     group_name: str
-    raw_names: str
+    raw_names: str = ""
 
 
 class VerdictPayload(BaseModel):
@@ -425,6 +425,17 @@ async def login_page(request: Request):
         request=request,
         name="login.html",
         context={"groups": groups},
+    )
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_login_page(request: Request):
+    if get_teacher_or_none(request):
+        return RedirectResponse("/teacher", status_code=302)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_login.html",
+        context={},
     )
 
 
@@ -484,7 +495,7 @@ async def public_group_students(group_name: str = Query(..., min_length=1)):
 @app.get("/teacher", response_class=HTMLResponse)
 async def teacher_review_page(request: Request, submission_id: int | None = None):
     if not get_teacher_or_none(request):
-        return RedirectResponse("/login", status_code=302)
+        return RedirectResponse("/admin", status_code=302)
     return templates.TemplateResponse(
         request=request,
         name="teacher_review.html",
@@ -498,7 +509,7 @@ async def teacher_review_page(request: Request, submission_id: int | None = None
 @app.get("/teacher/assignments", response_class=HTMLResponse)
 async def teacher_assignments_page(request: Request):
     if not get_teacher_or_none(request):
-        return RedirectResponse("/login", status_code=302)
+        return RedirectResponse("/admin", status_code=302)
     return templates.TemplateResponse(
         request=request,
         name="teacher_assignments.html",
@@ -512,7 +523,7 @@ async def teacher_assignments_page(request: Request):
 @app.get("/teacher/groups", response_class=HTMLResponse)
 async def teacher_groups_page(request: Request):
     if not get_teacher_or_none(request):
-        return RedirectResponse("/login", status_code=302)
+        return RedirectResponse("/admin", status_code=302)
     return templates.TemplateResponse(
         request=request,
         name="teacher_groups.html",
@@ -523,7 +534,7 @@ async def teacher_groups_page(request: Request):
 @app.get("/teacher/matrix", response_class=HTMLResponse)
 async def teacher_matrix_page(request: Request):
     if not get_teacher_or_none(request):
-        return RedirectResponse("/login", status_code=302)
+        return RedirectResponse("/admin", status_code=302)
     return templates.TemplateResponse(
         request=request,
         name="teacher_matrix.html",
@@ -820,13 +831,14 @@ async def teacher_list_groups(request: Request):
         rows = conn.execute(
             """
             SELECT
-                st.group_name,
+                g.name AS group_name,
                 COUNT(DISTINCT st.id) AS student_count,
                 COALESCE(SUM(CASE WHEN sub.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count
-            FROM students st
+            FROM groups g
+            LEFT JOIN students st ON st.group_name = g.name
             LEFT JOIN submissions sub ON sub.student_id = st.id
-            GROUP BY st.group_name
-            ORDER BY st.group_name COLLATE NOCASE ASC
+            GROUP BY g.name
+            ORDER BY g.name COLLATE NOCASE ASC
             """
         ).fetchall()
     return {"groups": [dict(r) for r in rows]}
@@ -839,7 +851,7 @@ async def teacher_import_group(request: Request, payload: GroupImportPayload):
     if not group_name:
         raise HTTPException(status_code=400, detail="Укажите название группы")
 
-    lines = payload.raw_names.splitlines()
+    lines = (payload.raw_names or "").splitlines()
     parsed_names: list[str] = []
     seen_in_batch: set[str] = set()
     for line in lines:
@@ -854,13 +866,11 @@ async def teacher_import_group(request: Request, payload: GroupImportPayload):
         seen_in_batch.add(key)
         parsed_names.append(name)
 
-    if not parsed_names:
-        raise HTTPException(status_code=400, detail="Вставьте хотя бы одну фамилию")
-
     created: list[dict[str, Any]] = []
     skipped: list[str] = []
 
     with db_session() as conn:
+        conn.execute("INSERT OR IGNORE INTO groups (name) VALUES (?)", (group_name,))
         existing_rows = conn.execute(
             "SELECT full_name FROM students WHERE group_name = ?",
             (group_name,),
@@ -995,6 +1005,7 @@ async def teacher_delete_group(request: Request, group_name: str):
         ).fetchall()
         conn.execute("DELETE FROM assignments WHERE group_name = ?", (gname,))
         conn.execute("DELETE FROM students WHERE group_name = ?", (gname,))
+        conn.execute("DELETE FROM groups WHERE name = ?", (gname,))
         # Удаляем исходники заданий только если их больше никто не использует
         for ar in assign_rows:
             if ar["source_path"]:
@@ -1020,9 +1031,9 @@ async def teacher_list_assignments(request: Request):
     require_teacher_api(request)
     with db_session() as conn:
         groups = [
-            r["group_name"]
+            r["name"]
             for r in conn.execute(
-                "SELECT DISTINCT group_name FROM students ORDER BY group_name COLLATE NOCASE ASC"
+                "SELECT name FROM groups ORDER BY name COLLATE NOCASE ASC"
             ).fetchall()
         ]
         disciplines = [
@@ -1160,9 +1171,9 @@ async def teacher_matrix_data(
     require_teacher_api(request)
     with db_session() as conn:
         groups = [
-            r["group_name"]
+            r["name"]
             for r in conn.execute(
-                "SELECT DISTINCT group_name FROM students ORDER BY group_name COLLATE NOCASE ASC"
+                "SELECT name FROM groups ORDER BY name COLLATE NOCASE ASC"
             ).fetchall()
         ]
         disciplines = [
