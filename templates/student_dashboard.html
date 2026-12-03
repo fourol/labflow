@@ -13,21 +13,19 @@
 
 {% block content %}
 <main class="container">
-  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; border-bottom:1px solid var(--border); padding-bottom:12px;">
     <div>
-      <h1 style="margin:0; font-size:20px;">Задания группы {{ student.group_name }}</h1>
+      <h1 style="margin:0; font-size:18px;">Задания группы {{ student.group_name }}</h1>
       <div class="muted" style="font-size:12px; margin-top:2px;">
         Форматы отчетов: .pdf, .docx, .doc (до {{ max_upload_mb }} МБ)
       </div>
     </div>
-    <div style="min-width:220px;">
-      <select id="disciplineFilter" class="select">
-        <option value="">Все дисциплины</option>
-      </select>
+    <div id="disciplineTabs" class="status-pills">
+      <button type="button" class="status-pill active" data-disc="">Все дисциплины</button>
     </div>
   </div>
 
-  <div id="assignmentsFeed" style="display:flex; flex-direction:column; gap:12px;">
+  <div id="assignmentsFeed" style="display:flex; flex-direction:column; gap:10px;">
     <div class="card muted">Загрузка заданий...</div>
   </div>
 </main>
@@ -38,7 +36,7 @@
 (function () {
   var MAX_MB = {{ max_upload_mb }};
   var MAX_BYTES = MAX_MB * 1024 * 1024;
-  var discSelect = document.getElementById("disciplineFilter");
+  var discTabs = document.getElementById("disciplineTabs");
   var feedEl = document.getElementById("assignmentsFeed");
   var currentDisc = "";
   var pollTimer = null;
@@ -68,6 +66,22 @@
     return '<a href="/api/student/submissions/' + item.submission_id + '/pdf" target="_blank" class="badge badge-neutral">Открыть PDF</a>';
   }
 
+  function renderTabs(disciplines) {
+    var list = [""].concat(disciplines || []);
+    discTabs.innerHTML = list.map(function (d) {
+      var active = d === currentDisc ? " active" : "";
+      var label = d || "Все дисциплины";
+      return '<button type="button" class="status-pill' + active + '" data-disc="' + escapeHtml(d) + '">' + escapeHtml(label) + '</button>';
+    }).join("");
+
+    discTabs.querySelectorAll(".status-pill").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        currentDisc = btn.getAttribute("data-disc");
+        loadAssignments();
+      });
+    });
+  }
+
   function renderFeed(items) {
     if (!items.length) {
       feedEl.innerHTML = '<div class="card muted">Для вашей группы пока нет заданий по выбранному фильтру.</div>';
@@ -79,55 +93,53 @@
       var isRework = a.sub_status === "rework";
       var btnLabel = isRework
         ? "Отправить исправленную версию"
-        : (a.submission_id ? "Заменить отправленный файл" : "Отправить отчет");
+        : (a.submission_id ? "Заменить файл" : "Отправить отчет");
 
       return (
-        '<article class="card" data-assignment-id="' + a.id + '">' +
-          '<div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:10px;">' +
-            '<div>' +
-              '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">' +
-                '<span class="badge badge-neutral">' + escapeHtml(a.discipline) + '</span>' +
-                '<span class="muted mono" style="font-size:12px;">' + escapeHtml(a.lesson_date) + '</span>' +
-                statusBadge(a) +
-                pdfBadge(a) +
-              '</div>' +
-              '<h2 style="margin:0; font-size:16px;">' + escapeHtml(a.title) + '</h2>' +
+        '<article class="student-task-row" data-assignment-id="' + a.id + '">' +
+          '<div>' +
+            '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">' +
+              '<span class="badge badge-neutral">' + escapeHtml(a.discipline) + '</span>' +
+              '<span class="muted mono" style="font-size:12px;">' + escapeHtml(a.lesson_date) + '</span>' +
+              (a.source_filename
+                ? '<a href="/api/assignments/' + a.id + '/download" class="btn btn-sm">Скачать задание (' + escapeHtml(a.source_filename) + ')</a>'
+                : '') +
             '</div>' +
-            (a.source_filename
-              ? '<a href="/api/assignments/' + a.id + '/download" class="btn btn-sm">Скачать задание (' + escapeHtml(a.source_filename) + ')</a>'
+            '<h2 style="margin:0; font-size:15px;">' + escapeHtml(a.title) + '</h2>' +
+            (a.description
+              ? '<p style="margin:8px 0 0; white-space:pre-line; font-size:13px;" class="muted">' + escapeHtml(a.description) + '</p>'
               : '') +
           '</div>' +
 
-          (a.description
-            ? '<p style="margin:10px 0 0; white-space:pre-line; font-size:13px;" class="muted">' + escapeHtml(a.description) + '</p>'
-            : '') +
-
-          (a.submission_id
-            ? '<div style="margin-top:12px; padding:10px; background:var(--surface-2); border-radius:var(--radius-sm); border:1px solid var(--border); font-size:12px;">' +
-                '<div><strong>Загружен файл:</strong> ' + escapeHtml(a.sub_filename) +
-                ' <span class="muted">(' + escapeHtml(a.sub_submitted_at) + ')</span></div>' +
-                (a.sub_comment
-                  ? '<div style="margin-top:6px;"><strong>Комментарий преподавателя:</strong> <span style="white-space:pre-line;">' + escapeHtml(a.sub_comment) + '</span></div>'
-                  : '') +
-              '</div>'
-            : '') +
-
-          (canUpload
-            ? '<form class="upload-form" data-id="' + a.id + '" style="margin-top:12px; display:flex; flex-direction:column; gap:8px;">' +
-                '<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">' +
-                  '<input type="file" name="file" accept=".pdf,.docx,.doc" class="input" style="max-width:340px; padding:5px;" required>' +
+          '<div class="student-task-side">' +
+            '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">' +
+              statusBadge(a) +
+              pdfBadge(a) +
+            '</div>' +
+            (a.submission_id
+              ? '<div style="padding:8px 10px; background:var(--surface-2); border:1px solid var(--border); font-size:12px;">' +
+                  '<div><strong>Файл:</strong> ' + escapeHtml(a.sub_filename) + '</div>' +
+                  '<div class="muted" style="font-size:11px;">' + escapeHtml(a.sub_submitted_at) + '</div>' +
+                  (a.sub_comment
+                    ? '<div style="margin-top:6px; border-top:1px solid var(--border); padding-top:6px;"><strong>Комментарий:</strong> <span style="white-space:pre-line;">' + escapeHtml(a.sub_comment) + '</span></div>'
+                    : '') +
+                '</div>'
+              : '') +
+            (canUpload
+              ? '<form class="upload-form" data-id="' + a.id + '" style="display:flex; flex-direction:column; gap:6px;">' +
+                  '<input type="file" name="file" accept=".pdf,.docx,.doc" class="input" style="padding:4px;" required>' +
                   '<button type="submit" class="btn ' + (isRework ? "btn-danger" : "btn-primary") + '">' + btnLabel + '</button>' +
-                '</div>' +
-                '<div class="upload-progress-wrap" style="display:none;">' +
-                  '<div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px;" class="muted">' +
-                    '<span class="upload-status-text">Загрузка...</span>' +
-                    '<span class="upload-pct">0%</span>' +
+                  '<div class="upload-progress-wrap" style="display:none;">' +
+                    '<div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px;" class="muted">' +
+                      '<span class="upload-status-text">Загрузка...</span>' +
+                      '<span class="upload-pct">0%</span>' +
+                    '</div>' +
+                    '<div class="progress-track"><div class="progress-fill"></div></div>' +
                   '</div>' +
-                  '<div class="progress-track"><div class="progress-fill"></div></div>' +
-                '</div>' +
-                '<div class="upload-err alert-error" style="display:none;"></div>' +
-              '</form>'
-            : '') +
+                  '<div class="upload-err alert-error" style="display:none;"></div>' +
+                '</form>'
+              : '') +
+          '</div>' +
         '</article>'
       );
     }).join("");
@@ -225,14 +237,7 @@
         return;
       }
       var data = await res.json();
-
-      var prevVal = discSelect.value;
-      discSelect.innerHTML = '<option value="">Все дисциплины</option>' +
-        (data.disciplines || []).map(function (d) {
-          return '<option value="' + escapeHtml(d) + '">' + escapeHtml(d) + '</option>';
-        }).join("");
-      discSelect.value = prevVal;
-
+      renderTabs(data.disciplines || []);
       var items = data.assignments || [];
       renderFeed(items);
 
@@ -243,11 +248,6 @@
       feedEl.innerHTML = '<div class="alert-error">Ошибка загрузки заданий</div>';
     }
   }
-
-  discSelect.addEventListener("change", function () {
-    currentDisc = discSelect.value;
-    loadAssignments();
-  });
 
   loadAssignments();
 })();

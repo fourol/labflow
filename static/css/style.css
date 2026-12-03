@@ -316,31 +316,44 @@ a:hover {
   border-color: var(--border);
 }
 
-/* Страница входа (выравнивание по левому краю, без центрирования) */
-.auth-wrap {
-  width: 100%;
-  padding: 16px;
-  display: flex;
-  justify-content: flex-start;
-  align-items: flex-start;
-}
-.auth-card {
-  width: 100%;
-  max-width: 460px;
-  padding: 18px;
+/* Страница входа (полная ширина, выравнивание по краям) */
+.login-shell {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  height: calc(100vh - var(--nav-h));
+  overflow: hidden;
 }
 
-.student-picker-list {
-  max-height: 220px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
+.login-groups-pane {
+  border-right: 1px solid var(--border);
   background: var(--surface);
-  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
-.student-picker-item {
+
+.login-pane-header {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.login-groups-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.login-group-btn {
   width: 100%;
   text-align: left;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border: none;
   border-bottom: 1px solid var(--border);
   background: transparent;
@@ -352,13 +365,95 @@ a:hover {
   justify-content: space-between;
   align-items: center;
 }
-.student-picker-item:last-child {
-  border-bottom: none;
+.login-group-btn:hover {
+  background: var(--surface-2);
 }
-.student-picker-item:hover, .student-picker-item.selected {
+.login-group-btn.active {
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 600;
+}
+
+.login-main-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.login-action-bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.login-people-grid {
+  padding: 12px 16px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+
+.person-tile {
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.person-tile:hover {
+  border-color: var(--text);
+  background: var(--surface-2);
+}
+.person-tile.selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.auth-wrap {
+  width: 100%;
+  padding: 16px;
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 18px;
+}
+
+/* Карточки заданий студента (выравнивание по краям) */
+.student-task-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: 1fr 390px;
+  gap: 16px;
+  align-items: start;
+}
+.student-task-side {
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* Рабочий стол проверки (Split-View конвейер) */
@@ -745,5 +840,24 @@ tr.row-selected td {
   }
   .grid-2 {
     grid-template-columns: 1fr;
+  }
+  .login-shell {
+    grid-template-columns: 1fr;
+    height: auto;
+    overflow: visible;
+  }
+  .login-groups-pane {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    max-height: 220px;
+  }
+  .student-task-row {
+    grid-template-columns: 1fr;
+  }
+  .student-task-side {
+    border-left: none;
+    border-top: 1px solid var(--border);
+    padding-left: 0;
+    padding-top: 12px;
   }
 }

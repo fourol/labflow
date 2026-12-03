@@ -6,7 +6,7 @@
 {% endblock %}
 
 {% block topbar_right %}
-  <span class="user-pill">Преподаватель</span>
+  <span class="user-pill">Администрирование</span>
 {% endblock %}
 
 {% block logout_btn %}
@@ -57,7 +57,6 @@
 
   <!-- Split-View (левая очередь / центральный просмотрщик 70% / правая панель вердикта) -->
   <div class="split-view">
-    <!-- Левая колонка -->
     <aside class="queue-pane">
       <div class="queue-header">
         <span>Очередь отчетов</span>
@@ -66,7 +65,6 @@
       <div id="queueList" class="queue-list"></div>
     </aside>
 
-    <!-- Центральная область (70%) -->
     <main class="viewer-pane">
       <div id="viewerBar" class="viewer-bar" style="display:none;">
         <div style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
@@ -88,7 +86,6 @@
       </div>
     </main>
 
-    <!-- Правая панель вердикта -->
     <aside class="verdict-pane">
       <div id="verdictEmpty" class="muted" style="font-size:13px;">
         Откройте работу из очереди для выставления оценки и комментария.
@@ -102,7 +99,7 @@
         </div>
 
         <div class="field">
-          <span class="field-label">Оценка</span>
+          <span class="field-label">Оценка (Alt+1..4)</span>
           <div class="grade-grid" id="gradeGrid">
             <button type="button" class="grade-btn" data-grade="5">5</button>
             <button type="button" class="grade-btn" data-grade="4">4</button>
@@ -117,23 +114,19 @@
         </div>
 
         <div class="field">
-          <span class="field-label">Быстрые шаблоны</span>
-          <div class="tpl-chips" id="tplChips">
-            <button type="button" class="tpl-chip" data-text="Нет вывода">Нет вывода</button>
-            <button type="button" class="tpl-chip" data-text="Оформить по стандарту">Оформить по стандарту</button>
-            <button type="button" class="tpl-chip" data-text="Не приложены скриншоты">Не приложены скриншоты</button>
-            <button type="button" class="tpl-chip" data-text="Не тот вариант">Не тот вариант</button>
-            <button type="button" class="tpl-chip" data-text="Нет титульного листа">Нет титульного листа</button>
-            <button type="button" class="tpl-chip" data-text="Добавить пояснения к расчетам">Добавить пояснения</button>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="field-label">Быстрые шаблоны</span>
+            <button type="button" id="addTplBtn" class="btn btn-sm btn-ghost" style="padding:2px 6px;">+ Шаблон</button>
           </div>
+          <div class="tpl-chips" id="tplChips"></div>
         </div>
 
         <div class="verdict-actions">
-          <button type="button" id="approveNextBtn" class="btn btn-success" style="width:100%; padding:10px;">
+          <button type="button" id="approveNextBtn" class="btn btn-success" style="width:100%; padding:9px;">
             Зачесть и далее (Ctrl+Enter)
           </button>
-          <button type="button" id="reworkNextBtn" class="btn btn-danger" style="width:100%; padding:9px;">
-            На доработку
+          <button type="button" id="reworkNextBtn" class="btn btn-danger" style="width:100%; padding:8px;">
+            На доработку (Ctrl+Shift+Enter)
           </button>
         </div>
       </div>
@@ -146,6 +139,50 @@
 <script>
 (function () {
   var initialSubmissionId = {{ initial_submission_id|tojson }};
+
+  var DEFAULT_TEMPLATES = [
+    "Нет вывода",
+    "Оформить по стандарту",
+    "Не приложены скриншоты",
+    "Не тот вариант",
+    "Нет титульного листа",
+    "Добавить пояснения к расчетам"
+  ];
+
+  function loadTemplates() {
+    try {
+      var saved = JSON.parse(localStorage.getItem("labflow_comment_templates") || "null");
+      if (Array.isArray(saved) && saved.length) return saved;
+    } catch (_) {}
+    return DEFAULT_TEMPLATES.slice();
+  }
+
+  function saveTemplates(list) {
+    localStorage.setItem("labflow_comment_templates", JSON.stringify(list));
+  }
+
+  var commentTemplates = loadTemplates();
+  var tplChips = document.getElementById("tplChips");
+
+  function renderTemplates() {
+    tplChips.innerHTML = commentTemplates.map(function (t, i) {
+      return (
+        '<span style="display:inline-flex; align-items:stretch;">' +
+          '<button type="button" class="tpl-chip tpl-insert" data-text="' + escapeHtml(t) + '">' + escapeHtml(t) + '</button>' +
+          '<button type="button" class="tpl-chip tpl-del" data-idx="' + i + '" title="Удалить шаблон" style="border-left:none; padding:4px 5px; opacity:0.6;">×</button>' +
+        '</span>'
+      );
+    }).join("");
+  }
+  renderTemplates();
+
+  document.getElementById("addTplBtn").addEventListener("click", function () {
+    var txt = prompt("Новый быстрый шаблон комментария:");
+    if (!txt || !txt.trim()) return;
+    commentTemplates.push(txt.trim());
+    saveTemplates(commentTemplates);
+    renderTemplates();
+  });
 
   var fDisc = document.getElementById("filterDiscipline");
   var fGroup = document.getElementById("filterGroup");
@@ -257,7 +294,7 @@
 
     queueList.innerHTML = state.submissions.map(function (s) {
       var active = s.id === state.activeId ? " active" : "";
-      var dot = s.status === "approved" ? "●" : (s.status === "rework" ? "↩" : "○");
+      var dot = s.status === "approved" ? "✓" : (s.status === "rework" ? "↩" : "•");
       var dotClass = s.status === "approved" ? "badge-approved" : (s.status === "rework" ? "badge-rework" : "badge-pending");
       return (
         '<button type="button" class="queue-item' + active + '" data-id="' + s.id + '">' +
@@ -454,7 +491,6 @@
     }
   }
 
-  // События фильтров
   fDisc.addEventListener("change", function () {
     state.discipline = fDisc.value;
     state.activeId = null;
@@ -490,7 +526,6 @@
     loadReviewData(state.activeId);
   });
 
-  // Оценка и шаблоны
   gradeBtns.forEach(function (btn) {
     btn.addEventListener("click", function () {
       var g = btn.getAttribute("data-grade");
@@ -498,8 +533,16 @@
     });
   });
 
-  document.getElementById("tplChips").addEventListener("click", function (e) {
-    var chip = e.target.closest(".tpl-chip");
+  tplChips.addEventListener("click", function (e) {
+    var delBtn = e.target.closest(".tpl-del");
+    if (delBtn) {
+      var idx = Number(delBtn.getAttribute("data-idx"));
+      commentTemplates.splice(idx, 1);
+      saveTemplates(commentTemplates);
+      renderTemplates();
+      return;
+    }
+    var chip = e.target.closest(".tpl-insert");
     if (!chip) return;
     var text = chip.getAttribute("data-text");
     var cur = commentInput.value.trim();
@@ -510,11 +553,17 @@
   approveNextBtn.addEventListener("click", function () { submitVerdict("approved"); });
   reworkNextBtn.addEventListener("click", function () { submitVerdict("rework"); });
 
-  // Горячие клавиши для ускорения конвейера
   document.addEventListener("keydown", function (e) {
-    if (e.ctrlKey && e.key === "Enter" && state.activeId) {
+    if (e.ctrlKey && e.shiftKey && e.key === "Enter" && state.activeId) {
+      e.preventDefault();
+      submitVerdict("rework");
+    } else if (e.ctrlKey && e.key === "Enter" && state.activeId) {
       e.preventDefault();
       submitVerdict("approved");
+    } else if (e.altKey && (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4")) {
+      e.preventDefault();
+      var map = { "1": "5", "2": "4", "3": "3", "4": "Зачет" };
+      setGradeSelection(map[e.key]);
     } else if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       if (!state.submissions.length) return;
       e.preventDefault();

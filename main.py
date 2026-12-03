@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -380,6 +381,15 @@ class StudentLoginPayload(BaseModel):
 class GroupImportPayload(BaseModel):
     group_name: str
     raw_names: str = ""
+
+
+class GroupRenamePayload(BaseModel):
+    new_name: str
+
+
+class StudentUpdatePayload(BaseModel):
+    full_name: str | None = None
+    pin: str | None = None
 
 
 class VerdictPayload(BaseModel):
@@ -855,8 +865,9 @@ async def teacher_import_group(request: Request, payload: GroupImportPayload):
     parsed_names: list[str] = []
     seen_in_batch: set[str] = set()
     for line in lines:
-        # Поддержка вставки нескольких столбцов из Excel (табуляция -> пробел)
-        parts = [p.strip() for p in re.split(r"\t+", line.strip()) if p.strip()]
+        # Убираем необязательную нумерацию списка ("1. ", "1) ") и склеиваем столбцы Excel
+        cleaned_line = re.sub(r"^\d+[\.\)]\s+", "", line.strip())
+        parts = [p.strip() for p in re.split(r"\t+", cleaned_line) if p.strip()]
         name = re.sub(r"\s+", " ", " ".join(parts)).strip()
         if not name:
             continue
@@ -952,6 +963,58 @@ async def teacher_export_group_pins(request: Request, group_name: str):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": _content_disposition("attachment", filename)},
     )
+
+
+@app.patch("/api/teacher/groups/{group_name}")
+async def teacher_rename_group(request: Request, group_name: str, payload: GroupRenamePayload):
+    require_teacher_api(request)
+    old_name = group_name.strip()
+    new_name = payload.new_name.strip()
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Укажите новое название группы")
+    if old_name == new_name:
+        return {"ok": True, "group_name": new_name}
+
+    with db_session() as conn:
+        exists_new = conn.execute("SELECT 1 FROM groups WHERE name = ?", (new_name,)).fetchone()
+        if exists_new:
+            raise HTTPException(status_code=409, detail="Группа с таким названием уже существует")
+        cur = conn.execute("UPDATE groups SET name = ? WHERE name = ?", (new_name, old_name))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Группа не найдена")
+        conn.execute("UPDATE students SET group_name = ? WHERE group_name = ?", (new_name, old_name))
+        conn.execute("UPDATE assignments SET group_name = ? WHERE group_name = ?", (new_name, old_name))
+    return {"ok": True, "group_name": new_name}
+
+
+@app.patch("/api/teacher/students/{student_id}")
+async def teacher_update_student(request: Request, student_id: int, payload: StudentUpdatePayload):
+    require_teacher_api(request)
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT id, group_name, full_name, pin FROM students WHERE id = ?",
+            (student_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Студент не найден")
+
+        new_name = row["full_name"] if payload.full_name is None else re.sub(r"\s+", " ", payload.full_name.strip())
+        new_pin = row["pin"] if payload.pin is None else payload.pin.strip()
+
+        if not new_name:
+            raise HTTPException(status_code=400, detail="Имя не может быть пустым")
+        if not re.match(r"^\d{4}$", new_pin):
+            raise HTTPException(status_code=400, detail="PIN должен состоять из 4 цифр")
+
+        try:
+            conn.execute(
+                "UPDATE students SET full_name = ?, pin = ? WHERE id = ?",
+                (new_name, new_pin, student_id),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Студент с таким именем уже есть в группе") from exc
+
+    return {"ok": True, "id": student_id, "full_name": new_name, "pin": new_pin}
 
 
 @app.post("/api/teacher/students/{student_id}/reset-pin")
@@ -1123,6 +1186,87 @@ async def teacher_create_assignment(
             created_ids.append(cur.lastrowid)
 
     return {"ok": True, "created_ids": created_ids, "groups_count": len(created_ids)}
+
+
+@app.patch("/api/teacher/assignments/{assignment_id}")
+async def teacher_update_assignment(
+    request: Request,
+    assignment_id: int,
+    discipline: str = Form(...),
+    lesson_date: str = Form(...),
+    title: str = Form(...),
+    description: str = Form(""),
+    remove_source: bool = Form(False),
+    source_file: UploadFile | None = File(None),
+):
+    require_teacher_api(request)
+    discipline_clean = discipline.strip()
+    title_clean = title.strip()
+    lesson_date_clean = lesson_date.strip()
+
+    if not discipline_clean or not title_clean or not lesson_date_clean:
+        raise HTTPException(status_code=400, detail="Заполните дисциплину, дату и название задания")
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", lesson_date_clean):
+        raise HTTPException(status_code=400, detail="Некорректный формат даты (ожидается ГГГГ-ММ-ДД)")
+
+    with db_session() as conn:
+        existing = conn.execute(
+            "SELECT source_filename, source_path FROM assignments WHERE id = ?",
+            (assignment_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Задание не найдено")
+
+    new_source_filename = existing["source_filename"]
+    new_source_path = existing["source_path"]
+    old_to_cleanup: str | None = None
+
+    if source_file and source_file.filename:
+        orig_name = Path(source_file.filename).name
+        ext = Path(orig_name).suffix.lower()
+        if ext not in ALLOWED_ASSIGNMENT_EXTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Недопустимый формат файла ({ext})",
+            )
+        stored_name = f"{uuid.uuid4().hex}{ext}"
+        dest = ASSIGNMENTS_DIR / stored_name
+        await save_upload_limited(source_file, dest, MAX_UPLOAD_BYTES)
+        old_to_cleanup = existing["source_path"]
+        new_source_filename = orig_name
+        new_source_path = str(dest.relative_to(BASE_DIR))
+    elif remove_source:
+        old_to_cleanup = existing["source_path"]
+        new_source_filename = None
+        new_source_path = None
+
+    with db_session() as conn:
+        conn.execute(
+            """
+            UPDATE assignments
+            SET discipline = ?, lesson_date = ?, title = ?, description = ?,
+                source_filename = ?, source_path = ?
+            WHERE id = ?
+            """,
+            (
+                discipline_clean,
+                lesson_date_clean,
+                title_clean,
+                description.strip(),
+                new_source_filename,
+                new_source_path,
+                assignment_id,
+            ),
+        )
+        if old_to_cleanup and old_to_cleanup != new_source_path:
+            still_used = conn.execute(
+                "SELECT 1 FROM assignments WHERE source_path = ? LIMIT 1",
+                (old_to_cleanup,),
+            ).fetchone()
+            if not still_used:
+                _remove_file_if_exists(old_to_cleanup)
+
+    return {"ok": True}
 
 
 @app.delete("/api/teacher/assignments/{assignment_id}")

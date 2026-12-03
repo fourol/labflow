@@ -1,73 +1,96 @@
 {% extends "base.html" %}
 {% block title %}Вход в систему — LabFlow{% endblock %}
 
+{% block topbar_right %}
+  <a href="/admin" class="btn btn-sm btn-ghost muted">Вход по паролю</a>
+{% endblock %}
+
 {% block content %}
-<main class="auth-wrap">
-  <section class="card auth-card">
-    <h1 class="card-title">Вход в систему</h1>
-
-    <form id="loginForm" style="display:flex; flex-direction:column; gap:12px;">
-      <div class="field">
-        <label class="field-label" for="groupSelect">Группа</label>
-        <select id="groupSelect" class="select" required>
-          <option value="">Выберите группу</option>
-          {% for g in groups %}
-            <option value="{{ g.group_name }}">{{ g.group_name }} ({{ g.student_count }})</option>
-          {% endfor %}
-        </select>
+<div class="login-shell">
+  <!-- Левая панель: Группы (1 клик) -->
+  <aside class="login-groups-pane">
+    <div class="login-pane-header">
+      <span>1. Группа</span>
+      <span class="mono muted">{{ groups|length }}</span>
+    </div>
+    {% if groups|length > 8 %}
+      <div style="padding:8px; border-bottom:1px solid var(--border);">
+        <input type="search" id="groupFilter" class="input" placeholder="Фильтр группы...">
       </div>
+    {% endif %}
+    <div class="login-groups-list" id="groupsList">
+      {% if groups %}
+        {% for g in groups %}
+          <button
+            type="button"
+            class="login-group-btn"
+            data-group="{{ g.group_name }}"
+          >
+            <span>{{ g.group_name }}</span>
+            <span class="mono" style="font-size:11px; opacity:0.75;">{{ g.student_count }}</span>
+          </button>
+        {% endfor %}
+      {% else %}
+        <div style="padding:14px 12px; font-size:12px;" class="muted">
+          Группы еще не созданы. Используйте «Вход по паролю» в правом верхнем углу.
+        </div>
+      {% endif %}
+    </div>
+  </aside>
 
-      <div id="pickerWrap" class="field" style="display:none;">
-        <label class="field-label" for="nameSearch">Фамилия</label>
+  <!-- Правая панель: Поиск фамилии + PIN (на всю оставшуюся ширину) -->
+  <main class="login-main-pane">
+    <form id="loginForm" class="login-action-bar">
+      <div style="flex:1; min-width:200px;">
         <input
-          type="text"
+          type="search"
           id="nameSearch"
           class="input"
-          placeholder="Начните вводить фамилию..."
+          placeholder="2. Начните вводить фамилию..."
           autocomplete="off"
+          disabled
         >
-        <div id="personList" class="student-picker-list"></div>
-        <div id="selectedBanner" class="muted" style="font-size:12px; margin-top:2px;"></div>
       </div>
-
-      <div id="pinWrap" class="field" style="display:none;">
-        <label class="field-label" for="pinInput">PIN-код (4 цифры)</label>
+      <div id="selectedTag" class="user-pill" style="display:none;"></div>
+      <div style="width:120px;">
         <input
           type="password"
           id="pinInput"
           class="input mono"
           inputmode="numeric"
           maxlength="4"
-          placeholder="••••"
-          required
-          style="letter-spacing: 0.3em; font-size: 15px;"
+          placeholder="PIN (4 ц.)"
+          disabled
+          style="letter-spacing:0.2em;"
         >
       </div>
-
-      <div id="loginError" class="alert-error" style="display:none;"></div>
-
-      <button type="submit" id="submitBtn" class="btn btn-primary" disabled>
-        Войти
-      </button>
+      <button type="submit" id="submitBtn" class="btn btn-primary" disabled>Войти</button>
+      <div id="loginError" class="alert-error" style="display:none; width:100%;"></div>
     </form>
-  </section>
-</main>
+
+    <div id="peopleGrid" class="login-people-grid">
+      <div class="muted" style="grid-column:1/-1; padding:12px 0;">
+        Выберите группу слева, затем нажмите на свою фамилию и введите PIN.
+      </div>
+    </div>
+  </main>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 (function () {
-  var groupSelect = document.getElementById("groupSelect");
-  var pickerWrap = document.getElementById("pickerWrap");
+  var groupsList = document.getElementById("groupsList");
+  var groupFilter = document.getElementById("groupFilter");
   var nameSearch = document.getElementById("nameSearch");
-  var personList = document.getElementById("personList");
-  var selectedBanner = document.getElementById("selectedBanner");
-  var pinWrap = document.getElementById("pinWrap");
   var pinInput = document.getElementById("pinInput");
   var submitBtn = document.getElementById("submitBtn");
+  var selectedTag = document.getElementById("selectedTag");
   var loginError = document.getElementById("loginError");
+  var peopleGrid = document.getElementById("peopleGrid");
   var loginForm = document.getElementById("loginForm");
 
+  var activeGroup = "";
   var groupPeople = [];
   var selectedPerson = null;
 
@@ -91,76 +114,100 @@
     }
 
     if (!filtered.length) {
-      personList.innerHTML = '<div style="padding:8px 10px; font-size:12px;" class="muted">Совпадений не найдено</div>';
+      peopleGrid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Совпадений не найдено</div>';
       return;
     }
 
-    personList.innerHTML = filtered.map(function (s) {
+    peopleGrid.innerHTML = filtered.map(function (s) {
       var active = selectedPerson && selectedPerson.id === s.id ? " selected" : "";
       return (
-        '<button type="button" class="student-picker-item' + active + '" data-id="' + s.id + '">' +
-        '<span>' + escapeHtml(s.full_name) + '</span>' +
-        (active ? '<span style="font-size:11px;">Выбрано</span>' : '') +
+        '<button type="button" class="person-tile' + active + '" data-id="' + s.id + '">' +
+          '<span>' + escapeHtml(s.full_name) + '</span>' +
+          (active ? '<span style="font-size:11px;">✓</span>' : '') +
         '</button>'
       );
     }).join("");
 
-    personList.querySelectorAll(".student-picker-item").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var id = Number(btn.getAttribute("data-id"));
-        selectedPerson = groupPeople.find(function (x) { return x.id === id; }) || null;
-        if (selectedPerson) {
-          selectedBanner.innerHTML = 'Выбрано: <strong>' + escapeHtml(selectedPerson.full_name) + '</strong>';
-          pinWrap.style.display = "flex";
-          submitBtn.disabled = false;
-          renderPeople();
-          pinInput.focus();
-        }
+    peopleGrid.querySelectorAll(".person-tile").forEach(function (tile) {
+      tile.addEventListener("click", function () {
+        var id = Number(tile.getAttribute("data-id"));
+        selectPerson(groupPeople.find(function (x) { return x.id === id; }) || null);
       });
     });
   }
 
-  groupSelect.addEventListener("change", async function () {
-    var group = groupSelect.value;
-    selectedPerson = null;
-    selectedBanner.textContent = "";
-    pinInput.value = "";
-    pinWrap.style.display = "none";
-    submitBtn.disabled = true;
+  function selectPerson(person) {
+    selectedPerson = person;
     showError("");
-
-    if (!group) {
-      pickerWrap.style.display = "none";
-      groupPeople = [];
-      return;
+    if (person) {
+      selectedTag.textContent = activeGroup + " · " + person.full_name;
+      selectedTag.style.display = "inline-block";
+      pinInput.disabled = false;
+      submitBtn.disabled = false;
+      renderPeople();
+      pinInput.focus();
+      pinInput.select();
+    } else {
+      selectedTag.style.display = "none";
+      pinInput.disabled = true;
+      pinInput.value = "";
+      submitBtn.disabled = true;
     }
+  }
 
-    pickerWrap.style.display = "flex";
+  async function selectGroup(groupName) {
+    activeGroup = groupName;
+    localStorage.setItem("labflow_last_group", groupName);
+    groupsList.querySelectorAll(".login-group-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-group") === groupName);
+    });
+
+    selectPerson(null);
+    nameSearch.disabled = false;
     nameSearch.value = "";
-    personList.innerHTML = '<div style="padding:8px 10px; font-size:12px;" class="muted">Загрузка...</div>';
+    peopleGrid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Загрузка списка...</div>';
 
     try {
-      var res = await fetch("/api/public/students?group_name=" + encodeURIComponent(group));
+      var res = await fetch("/api/public/students?group_name=" + encodeURIComponent(groupName));
       var data = await res.json();
       groupPeople = data.students || [];
       renderPeople();
-      nameSearch.focus();
+      if (groupPeople.length === 1) {
+        selectPerson(groupPeople[0]);
+      } else {
+        nameSearch.focus();
+      }
     } catch (e) {
-      personList.innerHTML = '<div style="padding:8px 10px; font-size:12px;" class="muted">Ошибка загрузки списка</div>';
+      peopleGrid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Ошибка загрузки</div>';
     }
+  }
+
+  if (groupFilter) {
+    groupFilter.addEventListener("input", function () {
+      var q = groupFilter.value.trim().toLowerCase();
+      groupsList.querySelectorAll(".login-group-btn").forEach(function (b) {
+        var g = b.getAttribute("data-group").toLowerCase();
+        b.style.display = !q || g.indexOf(q) !== -1 ? "flex" : "none";
+      });
+    });
+  }
+
+  groupsList.querySelectorAll(".login-group-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      selectGroup(btn.getAttribute("data-group"));
+    });
   });
 
   nameSearch.addEventListener("input", renderPeople);
   nameSearch.addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
       e.preventDefault();
-      var firstBtn = personList.querySelector(".student-picker-item");
-      if (firstBtn) firstBtn.click();
+      var firstTile = peopleGrid.querySelector(".person-tile");
+      if (firstTile) firstTile.click();
     }
   });
 
-  loginForm.addEventListener("submit", async function (e) {
-    e.preventDefault();
+  async function doLogin() {
     showError("");
     if (!selectedPerson) {
       showError("Выберите фамилию из списка");
@@ -168,7 +215,7 @@
     }
     var pin = pinInput.value.trim();
     if (!/^\d{4}$/.test(pin)) {
-      showError("Введите 4-значный PIN-код");
+      showError("Введите 4 цифры PIN-кода");
       return;
     }
     submitBtn.disabled = true;
@@ -182,6 +229,7 @@
       if (!res.ok) {
         showError(data.detail || "Неверный PIN-код");
         submitBtn.disabled = false;
+        pinInput.select();
         return;
       }
       window.location.href = data.redirect || "/student";
@@ -189,7 +237,30 @@
       showError("Ошибка соединения с сервером");
       submitBtn.disabled = false;
     }
+  }
+
+  // Автоматический вход при вводе 4-й цифры PIN-кода
+  pinInput.addEventListener("input", function () {
+    pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, 4);
+    if (pinInput.value.length === 4 && selectedPerson) {
+      doLogin();
+    }
   });
+
+  loginForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    doLogin();
+  });
+
+  // Автовыбор: если группа одна или сохранена последняя группа
+  var groupBtns = Array.from(groupsList.querySelectorAll(".login-group-btn"));
+  if (groupBtns.length === 1) {
+    selectGroup(groupBtns[0].getAttribute("data-group"));
+  } else if (groupBtns.length > 1) {
+    var lastGrp = localStorage.getItem("labflow_last_group");
+    var match = groupBtns.find(function (b) { return b.getAttribute("data-group") === lastGrp; });
+    if (match) selectGroup(lastGrp);
+  }
 })();
 </script>
 {% endblock %}

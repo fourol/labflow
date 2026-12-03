@@ -1,18 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Вход в управление — LabFlow{% endblock %}
+{% block title %}Вход по паролю — LabFlow{% endblock %}
+
+{% block topbar_right %}
+  <a href="/login" class="btn btn-sm">Назад</a>
+{% endblock %}
 
 {% block content %}
 <main class="auth-wrap">
   <section class="card auth-card">
-    <h1 class="card-title">Вход в панель управления</h1>
+    <h1 class="card-title">Вход по паролю</h1>
     <form id="adminForm" style="display:flex; flex-direction:column; gap:12px;">
       <div class="field">
-        <label class="field-label" for="adminPassword">Пароль</label>
+        <label class="field-label" for="adminPassword">Мастер-пароль</label>
         <input
           type="password"
           id="adminPassword"
           class="input"
-          placeholder="Мастер-пароль из .env"
+          placeholder="Пароль из .env"
           required
           autofocus
         >

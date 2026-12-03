@@ -6,7 +6,7 @@
 {% endblock %}
 
 {% block topbar_right %}
-  <span class="user-pill">Преподаватель</span>
+  <span class="user-pill">Администрирование</span>
 {% endblock %}
 
 {% block logout_btn %}
@@ -15,10 +15,14 @@
 
 {% block content %}
 <main class="container">
-  <div class="grid-2" style="grid-template-columns: minmax(300px, 420px) 1fr; align-items:start;">
-    <!-- Форма создания задания -->
+  <div class="grid-2" style="grid-template-columns: 400px 1fr; align-items:start;">
+    <!-- Форма создания / редактирования задания -->
     <section class="card">
-      <h2 class="card-title">Новое практическое задание</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 class="card-title" id="formHeading" style="margin:0;">Новое задание</h2>
+        <button type="button" id="cancelEditBtn" class="btn btn-sm" style="display:none;">Отмена</button>
+      </div>
+
       <form id="createAssignmentForm" style="display:flex; flex-direction:column; gap:12px;">
         <div class="field">
           <label class="field-label" for="disciplineInput">Дисциплина</label>
@@ -32,9 +36,10 @@
             required
           >
           <datalist id="disciplineList"></datalist>
+          <div id="discQuickChips" class="tpl-chips" style="margin-top:4px;"></div>
         </div>
 
-        <div class="field">
+        <div class="field" id="groupsFieldWrap">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span class="field-label">Группы (можно выбрать несколько)</span>
             <div style="display:flex; gap:6px;">
@@ -78,6 +83,7 @@
           <label class="field-label" for="sourceFileInput">
             Файл-исходник / методичка (.docx, .pdf, .zip — до {{ max_upload_mb }} МБ)
           </label>
+          <div id="existingSourceHint" style="display:none; font-size:12px; margin-bottom:4px;"></div>
           <input
             type="file"
             id="sourceFileInput"
@@ -115,7 +121,7 @@
               <th>Группа</th>
               <th>Дисциплина и работа</th>
               <th>Сдано</th>
-              <th></th>
+              <th style="text-align:right;"></th>
             </tr>
           </thead>
           <tbody id="assignmentsTableBody">
@@ -134,16 +140,63 @@
   var dateInput = document.getElementById("lessonDateInput");
   dateInput.value = new Date().toISOString().slice(0, 10);
 
+  var formHeading = document.getElementById("formHeading");
+  var cancelEditBtn = document.getElementById("cancelEditBtn");
+  var groupsFieldWrap = document.getElementById("groupsFieldWrap");
   var groupsBox = document.getElementById("groupsCheckboxes");
+  var discInput = document.getElementById("disciplineInput");
   var discDatalist = document.getElementById("disciplineList");
+  var discQuickChips = document.getElementById("discQuickChips");
   var filterGrp = document.getElementById("filterAssignGroup");
   var filterDisc = document.getElementById("filterAssignDisc");
   var tbody = document.getElementById("assignmentsTableBody");
   var form = document.getElementById("createAssignmentForm");
+  var existingSourceHint = document.getElementById("existingSourceHint");
   var errEl = document.getElementById("assignErr");
   var submitBtn = document.getElementById("createAssignBtn");
 
   var allAssignments = [];
+  var editingId = null;
+
+  function exitEditMode() {
+    editingId = null;
+    formHeading.textContent = "Новое задание";
+    cancelEditBtn.style.display = "none";
+    groupsFieldWrap.style.display = "flex";
+    submitBtn.textContent = "Выдать задание группам";
+    existingSourceHint.style.display = "none";
+    existingSourceHint.innerHTML = "";
+    document.getElementById("titleInput").value = "";
+    document.getElementById("descInput").value = "";
+    document.getElementById("sourceFileInput").value = "";
+    dateInput.value = new Date().toISOString().slice(0, 10);
+    errEl.style.display = "none";
+  }
+
+  function enterEditMode(assign) {
+    editingId = assign.id;
+    formHeading.textContent = "Редактировать (" + assign.group_name + ")";
+    cancelEditBtn.style.display = "inline-flex";
+    groupsFieldWrap.style.display = "none";
+    submitBtn.textContent = "Сохранить изменения";
+    discInput.value = assign.discipline;
+    dateInput.value = assign.lesson_date;
+    document.getElementById("titleInput").value = assign.title;
+    document.getElementById("descInput").value = assign.description || "";
+    document.getElementById("sourceFileInput").value = "";
+
+    if (assign.source_filename) {
+      existingSourceHint.style.display = "block";
+      existingSourceHint.innerHTML =
+        'Текущий файл: <strong>' + escapeHtml(assign.source_filename) + '</strong> · ' +
+        '<label style="cursor:pointer;"><input type="checkbox" id="removeSourceCheck"> Удалить файл</label>';
+    } else {
+      existingSourceHint.style.display = "none";
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  cancelEditBtn.addEventListener("click", exitEditMode);
 
   function renderTable() {
     var g = filterGrp.value;
@@ -159,7 +212,7 @@
 
     tbody.innerHTML = rows.map(function (a) {
       return (
-        '<tr>' +
+        '<tr class="' + (editingId === a.id ? "row-selected" : "") + '">' +
           '<td class="mono" style="white-space:nowrap;">' + escapeHtml(a.lesson_date) + '</td>' +
           '<td><span class="badge badge-neutral">' + escapeHtml(a.group_name) + '</span></td>' +
           '<td>' +
@@ -174,19 +227,32 @@
             '<span class="badge badge-approved" title="Зачтено">' + a.approved_submissions + '</span>' +
             '<span class="muted" style="font-size:11px;"> / ' + a.total_submissions + '</span>' +
           '</td>' +
-          '<td style="text-align:right;">' +
+          '<td style="text-align:right; white-space:nowrap;">' +
+            '<button type="button" class="btn btn-sm edit-assign-btn" data-id="' + a.id + '">Изм.</button> ' +
             '<button type="button" class="btn btn-sm btn-ghost del-assign-btn" data-id="' + a.id + '" style="color:var(--danger);">Удалить</button>' +
           '</td>' +
         '</tr>'
       );
     }).join("");
 
+    tbody.querySelectorAll(".edit-assign-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = Number(btn.getAttribute("data-id"));
+        var found = allAssignments.find(function (x) { return x.id === id; });
+        if (found) {
+          enterEditMode(found);
+          renderTable();
+        }
+      });
+    });
+
     tbody.querySelectorAll(".del-assign-btn").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         if (!confirm("Удалить задание и все связанные отчеты?")) return;
-        var id = btn.getAttribute("data-id");
+        var id = Number(btn.getAttribute("data-id"));
         var res = await fetch("/api/teacher/assignments/" + id, { method: "DELETE" });
         if (res.ok) {
+          if (editingId === id) exitEditMode();
           showToast("Задание удалено");
           loadData();
         }
@@ -201,7 +267,7 @@
 
     var groups = data.groups || [];
     if (!groups.length) {
-      groupsBox.innerHTML = '<span class="muted" style="font-size:12px;">Сначала добавьте группы в разделе «Группы и PIN».</span>';
+      groupsBox.innerHTML = '<span class="muted" style="font-size:12px;">Сначала создайте группы в разделе «Группы и PIN».</span>';
     } else {
       var checkedSet = new Set(Array.from(groupsBox.querySelectorAll("input:checked")).map(function (i) { return i.value; }));
       groupsBox.innerHTML = groups.map(function (g) {
@@ -219,6 +285,14 @@
     discDatalist.innerHTML = discs.map(function (d) {
       return '<option value="' + escapeHtml(d) + '">';
     }).join("");
+    discQuickChips.innerHTML = discs.map(function (d) {
+      return '<button type="button" class="tpl-chip disc-chip" data-disc="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
+    }).join("");
+    discQuickChips.querySelectorAll(".disc-chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        discInput.value = chip.getAttribute("data-disc");
+      });
+    });
 
     var prevG = filterGrp.value;
     filterGrp.innerHTML = '<option value="">Все группы</option>' +
@@ -248,16 +322,8 @@
     e.preventDefault();
     errEl.style.display = "none";
 
-    var checked = Array.from(groupsBox.querySelectorAll("input:checked")).map(function (i) { return i.value; });
-    if (!checked.length) {
-      errEl.textContent = "Выберите хотя бы одну группу";
-      errEl.style.display = "block";
-      return;
-    }
-
     var fd = new FormData();
-    fd.append("discipline", document.getElementById("disciplineInput").value);
-    checked.forEach(function (g) { fd.append("groups", g); });
+    fd.append("discipline", discInput.value);
     fd.append("lesson_date", dateInput.value);
     fd.append("title", document.getElementById("titleInput").value);
     fd.append("description", document.getElementById("descInput").value);
@@ -268,18 +334,40 @@
 
     submitBtn.disabled = true;
     try {
-      var res = await fetch("/api/teacher/assignments", { method: "POST", body: fd });
-      var data = await res.json();
-      if (!res.ok) {
-        errEl.textContent = data.detail || "Ошибка создания задания";
-        errEl.style.display = "block";
-        return;
+      if (editingId) {
+        var remCheck = document.getElementById("removeSourceCheck");
+        fd.append("remove_source", remCheck && remCheck.checked ? "true" : "false");
+        var resEdit = await fetch("/api/teacher/assignments/" + editingId, { method: "PATCH", body: fd });
+        var dataEdit = await resEdit.json();
+        if (!resEdit.ok) {
+          errEl.textContent = dataEdit.detail || "Ошибка сохранения";
+          errEl.style.display = "block";
+          return;
+        }
+        showToast("Задание обновлено");
+        exitEditMode();
+        await loadData();
+      } else {
+        var checked = Array.from(groupsBox.querySelectorAll("input:checked")).map(function (i) { return i.value; });
+        if (!checked.length) {
+          errEl.textContent = "Выберите хотя бы одну группу";
+          errEl.style.display = "block";
+          return;
+        }
+        checked.forEach(function (g) { fd.append("groups", g); });
+        var res = await fetch("/api/teacher/assignments", { method: "POST", body: fd });
+        var data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.detail || "Ошибка создания задания";
+          errEl.style.display = "block";
+          return;
+        }
+        showToast("Задание выдано (" + data.groups_count + " групп)");
+        document.getElementById("titleInput").value = "";
+        document.getElementById("descInput").value = "";
+        fileInput.value = "";
+        await loadData();
       }
-      showToast("Задание выдано (" + data.groups_count + " групп)");
-      document.getElementById("titleInput").value = "";
-      document.getElementById("descInput").value = "";
-      fileInput.value = "";
-      await loadData();
     } catch (err) {
       errEl.textContent = "Сетевая ошибка";
       errEl.style.display = "block";
