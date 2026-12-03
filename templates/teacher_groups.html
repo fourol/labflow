@@ -70,7 +70,7 @@
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <input type="search" id="studentFilterInput" class="input" style="width:180px; padding:4px 8px;" placeholder="Поиск по фамилии...">
-            <button type="button" id="copyGroupPinsBtn" class="btn btn-sm">Копировать PIN-ы</button>
+            <button type="button" id="copyGroupPinsBtn" class="btn btn-sm">Копировать коды</button>
             <a id="exportGroupCsvLink" href="#" class="btn btn-sm btn-primary">Скачать CSV</a>
           </div>
         </div>
@@ -113,7 +113,7 @@
               <tr>
                 <th style="width:44px;">#</th>
                 <th>Студент</th>
-                <th style="width:120px;">PIN (4 цифры)</th>
+                <th style="width:150px;">Код доступа</th>
                 <th style="text-align:right; width:240px;">Действия</th>
               </tr>
             </thead>
@@ -224,7 +224,7 @@
           '<tr class="row-selected">' +
             '<td class="muted mono">' + (idx + 1) + '</td>' +
             '<td><input type="text" class="input edit-name-input" value="' + escapeHtml(s.full_name) + '"></td>' +
-            '<td><input type="text" class="input mono edit-pin-input" maxlength="4" value="' + escapeHtml(s.pin) + '"></td>' +
+            '<td><input type="text" class="input mono edit-pin-input" maxlength="24" value="' + escapeHtml(s.pin) + '"></td>' +
             '<td style="text-align:right; white-space:nowrap;">' +
               '<button type="button" class="btn btn-sm btn-primary save-stu-btn" data-id="' + s.id + '">Сохранить</button> ' +
               '<button type="button" class="btn btn-sm cancel-stu-btn">Отмена</button>' +
@@ -239,7 +239,7 @@
           '<td class="mono"><strong>' + escapeHtml(s.pin) + '</strong></td>' +
           '<td style="text-align:right; white-space:nowrap;">' +
             '<button type="button" class="btn btn-sm edit-stu-btn" data-id="' + s.id + '">Изм.</button> ' +
-            '<button type="button" class="btn btn-sm reset-pin-btn" data-id="' + s.id + '">Новый PIN</button> ' +
+            '<button type="button" class="btn btn-sm reset-pin-btn" data-id="' + s.id + '">Новый код</button> ' +
             '<button type="button" class="btn btn-sm btn-ghost del-stu-btn" data-id="' + s.id + '" style="color:var(--danger);">Удалить</button>' +
           '</td>' +
         '</tr>'

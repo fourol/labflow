@@ -104,6 +104,8 @@ def init_db() -> None:
                 ON students(group_name);
             CREATE INDEX IF NOT EXISTS idx_students_group_fullname
                 ON students(group_name, full_name);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_students_pin
+                ON students(pin);
 
             CREATE INDEX IF NOT EXISTS idx_assignments_group_name
                 ON assignments(group_name);

@@ -6,216 +6,49 @@
 {% endblock %}
 
 {% block content %}
-<div class="login-shell">
-  <!-- Левая панель: Группы (1 клик) -->
-  <aside class="login-groups-pane">
-    <div class="login-pane-header">
-      <span>1. Группа</span>
-      <span class="mono muted">{{ groups|length }}</span>
-    </div>
-    {% if groups|length > 8 %}
-      <div style="padding:8px; border-bottom:1px solid var(--border);">
-        <input type="search" id="groupFilter" class="input" placeholder="Фильтр группы...">
-      </div>
-    {% endif %}
-    <div class="login-groups-list" id="groupsList">
-      {% if groups %}
-        {% for g in groups %}
-          <button
-            type="button"
-            class="login-group-btn"
-            data-group="{{ g.group_name }}"
-          >
-            <span>{{ g.group_name }}</span>
-            <span class="mono" style="font-size:11px; opacity:0.75;">{{ g.student_count }}</span>
-          </button>
-        {% endfor %}
-      {% else %}
-        <div style="padding:14px 12px; font-size:12px;" class="muted">
-          Группы еще не созданы. Используйте «Вход по паролю» в правом верхнем углу.
-        </div>
-      {% endif %}
-    </div>
-  </aside>
-
-  <!-- Правая панель: Поиск фамилии + PIN (на всю оставшуюся ширину) -->
-  <main class="login-main-pane">
-    <form id="loginForm" class="login-action-bar">
-      <div style="flex:1; min-width:200px;">
-        <input
-          type="search"
-          id="nameSearch"
-          class="input"
-          placeholder="2. Начните вводить фамилию..."
-          autocomplete="off"
-          disabled
-        >
-      </div>
-      <div id="selectedTag" class="user-pill" style="display:none;"></div>
-      <div style="width:120px;">
+<main class="auth-wrap">
+  <section class="card auth-card">
+    <h1 class="card-title">Вход в систему</h1>
+    <form id="loginForm" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="field">
+        <label class="field-label" for="accessCodeInput">Персональный код доступа</label>
         <input
           type="password"
-          id="pinInput"
+          id="accessCodeInput"
           class="input mono"
-          inputmode="numeric"
-          maxlength="4"
-          placeholder="PIN (4 ц.)"
-          disabled
-          style="letter-spacing:0.2em;"
+          placeholder="Например: 7K4M-9P2X"
+          autocomplete="off"
+          required
+          autofocus
+          style="letter-spacing:0.08em; font-size:15px;"
         >
       </div>
-      <button type="submit" id="submitBtn" class="btn btn-primary" disabled>Войти</button>
-      <div id="loginError" class="alert-error" style="display:none; width:100%;"></div>
+      <div id="loginError" class="alert-error" style="display:none;"></div>
+      <button type="submit" id="submitBtn" class="btn btn-primary">Войти</button>
     </form>
-
-    <div id="peopleGrid" class="login-people-grid">
-      <div class="muted" style="grid-column:1/-1; padding:12px 0;">
-        Выберите группу слева, затем нажмите на свою фамилию и введите PIN.
-      </div>
-    </div>
-  </main>
-</div>
+  </section>
+</main>
 {% endblock %}
 
 {% block scripts %}
 <script>
 (function () {
-  var groupsList = document.getElementById("groupsList");
-  var groupFilter = document.getElementById("groupFilter");
-  var nameSearch = document.getElementById("nameSearch");
-  var pinInput = document.getElementById("pinInput");
+  var form = document.getElementById("loginForm");
+  var input = document.getElementById("accessCodeInput");
+  var errEl = document.getElementById("loginError");
   var submitBtn = document.getElementById("submitBtn");
-  var selectedTag = document.getElementById("selectedTag");
-  var loginError = document.getElementById("loginError");
-  var peopleGrid = document.getElementById("peopleGrid");
-  var loginForm = document.getElementById("loginForm");
-
-  var activeGroup = "";
-  var groupPeople = [];
-  var selectedPerson = null;
 
   function showError(msg) {
-    loginError.textContent = msg;
-    loginError.style.display = msg ? "block" : "none";
+    errEl.textContent = msg;
+    errEl.style.display = msg ? "block" : "none";
   }
 
-  function renderPeople() {
-    var q = nameSearch.value.trim().toLowerCase();
-    var filtered = groupPeople.filter(function (s) {
-      return !q || s.full_name.toLowerCase().indexOf(q) !== -1;
-    });
-
-    if (q) {
-      filtered.sort(function (a, b) {
-        var aStarts = a.full_name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
-        var bStarts = b.full_name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
-        return aStarts - bStarts || a.full_name.localeCompare(b.full_name, "ru");
-      });
-    }
-
-    if (!filtered.length) {
-      peopleGrid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Совпадений не найдено</div>';
-      return;
-    }
-
-    peopleGrid.innerHTML = filtered.map(function (s) {
-      var active = selectedPerson && selectedPerson.id === s.id ? " selected" : "";
-      return (
-        '<button type="button" class="person-tile' + active + '" data-id="' + s.id + '">' +
-          '<span>' + escapeHtml(s.full_name) + '</span>' +
-          (active ? '<span style="font-size:11px;">✓</span>' : '') +
-        '</button>'
-      );
-    }).join("");
-
-    peopleGrid.querySelectorAll(".person-tile").forEach(function (tile) {
-      tile.addEventListener("click", function () {
-        var id = Number(tile.getAttribute("data-id"));
-        selectPerson(groupPeople.find(function (x) { return x.id === id; }) || null);
-      });
-    });
-  }
-
-  function selectPerson(person) {
-    selectedPerson = person;
+  form.addEventListener("submit", async function (e) {
+    e.preventDefault();
     showError("");
-    if (person) {
-      selectedTag.textContent = activeGroup + " · " + person.full_name;
-      selectedTag.style.display = "inline-block";
-      pinInput.disabled = false;
-      submitBtn.disabled = false;
-      renderPeople();
-      pinInput.focus();
-      pinInput.select();
-    } else {
-      selectedTag.style.display = "none";
-      pinInput.disabled = true;
-      pinInput.value = "";
-      submitBtn.disabled = true;
-    }
-  }
-
-  async function selectGroup(groupName) {
-    activeGroup = groupName;
-    localStorage.setItem("labflow_last_group", groupName);
-    groupsList.querySelectorAll(".login-group-btn").forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-group") === groupName);
-    });
-
-    selectPerson(null);
-    nameSearch.disabled = false;
-    nameSearch.value = "";
-    peopleGrid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Загрузка списка...</div>';
-
-    try {
-      var res = await fetch("/api/public/students?group_name=" + encodeURIComponent(groupName));
-      var data = await res.json();
-      groupPeople = data.students || [];
-      renderPeople();
-      if (groupPeople.length === 1) {
-        selectPerson(groupPeople[0]);
-      } else {
-        nameSearch.focus();
-      }
-    } catch (e) {
-      peopleGrid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Ошибка загрузки</div>';
-    }
-  }
-
-  if (groupFilter) {
-    groupFilter.addEventListener("input", function () {
-      var q = groupFilter.value.trim().toLowerCase();
-      groupsList.querySelectorAll(".login-group-btn").forEach(function (b) {
-        var g = b.getAttribute("data-group").toLowerCase();
-        b.style.display = !q || g.indexOf(q) !== -1 ? "flex" : "none";
-      });
-    });
-  }
-
-  groupsList.querySelectorAll(".login-group-btn").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      selectGroup(btn.getAttribute("data-group"));
-    });
-  });
-
-  nameSearch.addEventListener("input", renderPeople);
-  nameSearch.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      var firstTile = peopleGrid.querySelector(".person-tile");
-      if (firstTile) firstTile.click();
-    }
-  });
-
-  async function doLogin() {
-    showError("");
-    if (!selectedPerson) {
-      showError("Выберите фамилию из списка");
-      return;
-    }
-    var pin = pinInput.value.trim();
-    if (!/^\d{4}$/.test(pin)) {
-      showError("Введите 4 цифры PIN-кода");
+    var code = input.value.trim();
+    if (!code) {
+      showError("Введите код доступа");
       return;
     }
     submitBtn.disabled = true;
@@ -223,13 +56,13 @@
       var res = await fetch("/api/auth/student", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student_id: selectedPerson.id, pin: pin })
+        body: JSON.stringify({ access_code: code })
       });
       var data = await res.json();
       if (!res.ok) {
-        showError(data.detail || "Неверный PIN-код");
+        showError(data.detail || "Неверный код доступа");
         submitBtn.disabled = false;
-        pinInput.select();
+        input.select();
         return;
       }
       window.location.href = data.redirect || "/student";
@@ -237,30 +70,7 @@
       showError("Ошибка соединения с сервером");
       submitBtn.disabled = false;
     }
-  }
-
-  // Автоматический вход при вводе 4-й цифры PIN-кода
-  pinInput.addEventListener("input", function () {
-    pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, 4);
-    if (pinInput.value.length === 4 && selectedPerson) {
-      doLogin();
-    }
   });
-
-  loginForm.addEventListener("submit", function (e) {
-    e.preventDefault();
-    doLogin();
-  });
-
-  // Автовыбор: если группа одна или сохранена последняя группа
-  var groupBtns = Array.from(groupsList.querySelectorAll(".login-group-btn"));
-  if (groupBtns.length === 1) {
-    selectGroup(groupBtns[0].getAttribute("data-group"));
-  } else if (groupBtns.length > 1) {
-    var lastGrp = localStorage.getItem("labflow_last_group");
-    var match = groupBtns.find(function (b) { return b.getAttribute("data-group") === lastGrp; });
-    if (match) selectGroup(lastGrp);
-  }
 })();
 </script>
 {% endblock %}

@@ -21,6 +21,7 @@ import tempfile
 import time
 import uuid
 import zipfile
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -374,8 +375,7 @@ class TeacherLoginPayload(BaseModel):
 
 
 class StudentLoginPayload(BaseModel):
-    student_id: int
-    pin: str
+    access_code: str
 
 
 class GroupImportPayload(BaseModel):
@@ -403,6 +403,45 @@ class VerdictPayload(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+_auth_failures: dict[str, list[float]] = defaultdict(list)
+
+
+def _normalize_access_code(code: str) -> str:
+    return re.sub(r"[\s\-]+", "", (code or "").strip().upper())
+
+
+def _generate_unique_access_code(conn: Any) -> str:
+    while True:
+        p1 = "".join(secrets.choice(CODE_ALPHABET) for _ in range(4))
+        p2 = "".join(secrets.choice(CODE_ALPHABET) for _ in range(4))
+        code = f"{p1}-{p2}"
+        norm = p1 + p2
+        exists = conn.execute(
+            "SELECT 1 FROM students WHERE REPLACE(REPLACE(UPPER(pin), '-', ''), ' ', '') = ? LIMIT 1",
+            (norm,),
+        ).fetchone()
+        if not exists:
+            return code
+
+
+def _check_rate_limit(request: Request) -> str:
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    recent = [ts for ts in _auth_failures[ip] if now - ts < 60.0]
+    _auth_failures[ip] = recent
+    if len(recent) >= 10:
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много неудачных попыток входа. Подождите 1 минуту.",
+        )
+    return ip
+
+
+def _record_auth_failure(ip: str) -> None:
+    _auth_failures[ip].append(time.time())
+
+
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
     if get_teacher_or_none(request):
@@ -419,22 +458,10 @@ async def login_page(request: Request):
     if get_student_or_none(request):
         return RedirectResponse("/student", status_code=302)
 
-    with db_session() as conn:
-        groups = [
-            dict(r)
-            for r in conn.execute(
-                """
-                SELECT group_name, COUNT(*) AS student_count
-                FROM students
-                GROUP BY group_name
-                ORDER BY group_name COLLATE NOCASE ASC
-                """
-            ).fetchall()
-        ]
     return templates.TemplateResponse(
         request=request,
         name="login.html",
-        context={"groups": groups},
+        context={},
     )
 
 
@@ -450,24 +477,39 @@ async def admin_login_page(request: Request):
 
 
 @app.post("/api/auth/teacher")
-async def auth_teacher(payload: TeacherLoginPayload):
+async def auth_teacher(request: Request, payload: TeacherLoginPayload):
+    ip = _check_rate_limit(request)
     if not secrets.compare_digest(payload.password, TEACHER_PASSWORD):
-        raise HTTPException(status_code=401, detail="Неверный мастер-пароль")
+        _record_auth_failure(ip)
+        raise HTTPException(status_code=401, detail="Неверный пароль")
+    _auth_failures.pop(ip, None)
     resp = JSONResponse({"ok": True, "redirect": "/teacher"})
     set_session_cookie(resp, {"role": "teacher"})
     return resp
 
 
 @app.post("/api/auth/student")
-async def auth_student(payload: StudentLoginPayload):
-    pin = payload.pin.strip()
+async def auth_student(request: Request, payload: StudentLoginPayload):
+    ip = _check_rate_limit(request)
+    norm_code = _normalize_access_code(payload.access_code)
+    if len(norm_code) < 4:
+        _record_auth_failure(ip)
+        raise HTTPException(status_code=401, detail="Неверный код доступа")
+
     with db_session() as conn:
         row = conn.execute(
-            "SELECT id, group_name, full_name, pin FROM students WHERE id = ?",
-            (payload.student_id,),
+            """
+            SELECT id, pin
+            FROM students
+            WHERE REPLACE(REPLACE(UPPER(pin), '-', ''), ' ', '') = ?
+            LIMIT 1
+            """,
+            (norm_code,),
         ).fetchone()
-    if not row or not secrets.compare_digest(pin, row["pin"]):
-        raise HTTPException(status_code=401, detail="Неверный студент или PIN-код")
+    if not row or not secrets.compare_digest(norm_code, _normalize_access_code(row["pin"])):
+        _record_auth_failure(ip)
+        raise HTTPException(status_code=401, detail="Неверный код доступа")
+    _auth_failures.pop(ip, None)
     resp = JSONResponse({"ok": True, "redirect": "/student"})
     set_session_cookie(resp, {"role": "student", "student_id": int(row["id"])})
     return resp
@@ -479,22 +521,6 @@ async def logout():
     resp = RedirectResponse("/login", status_code=302)
     resp.delete_cookie(COOKIE_NAME)
     return resp
-
-
-@app.get("/api/public/students")
-async def public_group_students(group_name: str = Query(..., min_length=1)):
-    """Загружает только студентов выбранной группы для быстрого поиска на экране входа."""
-    with db_session() as conn:
-        rows = conn.execute(
-            """
-            SELECT id, full_name
-            FROM students
-            WHERE group_name = ?
-            ORDER BY full_name COLLATE NOCASE ASC
-            """,
-            (group_name.strip(),),
-        ).fetchall()
-    return {"students": [dict(r) for r in rows]}
 
 
 # ---------------------------------------------------------------------------
@@ -892,8 +918,7 @@ async def teacher_import_group(request: Request, payload: GroupImportPayload):
             if full_name.casefold() in existing_names:
                 skipped.append(full_name)
                 continue
-            # PIN от 1000 до 9999, чтобы Excel не обрезал ведущие нули при импорте
-            pin = str(1000 + secrets.randbelow(9000))
+            pin = _generate_unique_access_code(conn)
             cur = conn.execute(
                 "INSERT INTO students (group_name, full_name, pin) VALUES (?, ?, ?)",
                 (group_name, full_name, pin),
@@ -953,7 +978,7 @@ async def teacher_export_group_pins(request: Request, group_name: str):
     # UTF-8 BOM для корректного открытия кириллицы в Excel
     buf.write("\ufeff")
     writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-    writer.writerow(["Группа", "Студент", "PIN"])
+    writer.writerow(["Группа", "Студент", "Код доступа"])
     for r in rows:
         writer.writerow([r["group_name"], r["full_name"], r["pin"]])
 
@@ -999,12 +1024,24 @@ async def teacher_update_student(request: Request, student_id: int, payload: Stu
             raise HTTPException(status_code=404, detail="Студент не найден")
 
         new_name = row["full_name"] if payload.full_name is None else re.sub(r"\s+", " ", payload.full_name.strip())
-        new_pin = row["pin"] if payload.pin is None else payload.pin.strip()
+        new_pin = row["pin"] if payload.pin is None else payload.pin.strip().upper()
 
         if not new_name:
             raise HTTPException(status_code=400, detail="Имя не может быть пустым")
-        if not re.match(r"^\d{4}$", new_pin):
-            raise HTTPException(status_code=400, detail="PIN должен состоять из 4 цифр")
+        norm_new_pin = _normalize_access_code(new_pin)
+        if not re.match(r"^[A-Z0-9]{4,24}$", norm_new_pin):
+            raise HTTPException(status_code=400, detail="Код доступа должен содержать 4–24 буквы/цифры")
+
+        dup_code = conn.execute(
+            """
+            SELECT 1 FROM students
+            WHERE REPLACE(REPLACE(UPPER(pin), '-', ''), ' ', '') = ? AND id != ?
+            LIMIT 1
+            """,
+            (norm_new_pin, student_id),
+        ).fetchone()
+        if dup_code:
+            raise HTTPException(status_code=409, detail="Такой код доступа уже используется другим студентом")
 
         try:
             conn.execute(
@@ -1020,8 +1057,8 @@ async def teacher_update_student(request: Request, student_id: int, payload: Stu
 @app.post("/api/teacher/students/{student_id}/reset-pin")
 async def teacher_reset_student_pin(request: Request, student_id: int):
     require_teacher_api(request)
-    new_pin = str(1000 + secrets.randbelow(9000))
     with db_session() as conn:
+        new_pin = _generate_unique_access_code(conn)
         cur = conn.execute(
             "UPDATE students SET pin = ? WHERE id = ?",
             (new_pin, student_id),
